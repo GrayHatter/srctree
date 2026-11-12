@@ -348,6 +348,7 @@ pub fn parse(p: *const Patch, a: Allocator) ParseError![]Diff {
         error.EndOfStream => {},
         else => unreachable,
     }
+    std.debug.assert(idx == diffs.len);
     return diffs;
 }
 

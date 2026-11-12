@@ -10,6 +10,8 @@ pub const Stat = struct {
     additions: u32,
     deletions: u32,
     total: isize,
+
+    pub const zero: Stat = .{ .additions = 0, .deletions = 0, .total = 0 };
 };
 
 pub const Line = union(enum) {
@@ -296,7 +298,18 @@ pub fn init(r: *Reader) !Diff {
     var fn_a: ?[]const u8 = null;
     var fn_b: ?[]const u8 = null;
     while (r.peekSentinel('\n')) |line| {
-        if (startsWith(u8, line, "diff --git a/")) if (header != null) break;
+        if (startsWith(u8, line, "diff --git a/")) {
+            if (header) |_| {
+                break;
+            } else if (len > 0) return .{
+                .header = .{ .bytes = blob[0..len] },
+                .filename_a = fn_a,
+                .filename_b = fn_b,
+                .stat = .zero,
+                .bytes = blob[0..len],
+            };
+        }
+
         defer len += line.len + 1;
 
         if (header == null and startsWith(u8, line, "--- ")) {
@@ -315,6 +328,7 @@ pub fn init(r: *Reader) !Diff {
             },
             '+' => add += 1,
             '-' => del += 1,
+            ' ' => {},
             else => {},
         };
         r.toss(line.len + 1);
