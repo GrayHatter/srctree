@@ -24,23 +24,44 @@ const IdxHeader = extern struct {
     fanout: [256]u32,
 };
 
-const PackedObjectTypes = enum(u3) {
-    invalid = 0,
-    commit = 1,
-    tree = 2,
-    blob = 3,
-    tag = 4,
-    ofs_delta = 6,
-    ref_delta = 7,
-};
-
 pub const PackedObject = struct {
-    const Header = struct {
-        kind: PackedObjectTypes,
-        size: usize,
-    };
     header: PackedObject.Header,
     data: []u8,
+
+    const Header = struct {
+        kind: Kind,
+        size: usize,
+
+        pub fn take(r: *Reader) !PackedObject.Header {
+            const first = try r.takeByte();
+            const kind: Kind = @fromBackingInt(@intCast(((first >> 4) & 0b111)));
+            var size: usize = first & 0b1111;
+
+            if (first < 0x80) {
+                return .{ .size = size, .kind = kind };
+            }
+
+            var shift: u6 = 4;
+            while (true) {
+                const byte: usize = try r.takeByte();
+                size |= (byte << shift);
+                shift += 7;
+                if (byte < 0x80) break;
+            }
+
+            return .{ .size = size, .kind = kind };
+        }
+    };
+
+    const Kind = enum(u3) {
+        invalid = 0,
+        commit = 1,
+        tree = 2,
+        blob = 3,
+        tag = 4,
+        ofs_delta = 6,
+        ref_delta = 7,
+    };
 };
 
 /// assumes name ownership
@@ -230,24 +251,6 @@ pub fn getReaderOffset(pack: Pack, offset: u32) !Reader {
     return pack.bytes[offset];
 }
 
-fn parseObjHeader(reader: *Reader) PackedObject.Header {
-    var byte: usize = 0;
-    byte = reader.takeByte() catch unreachable;
-    var h = PackedObject.Header{
-        .size = byte & 0b1111,
-        .kind = @fromBackingInt(@intCast((byte & 0b01110000) >> 4)),
-    };
-    var cont: bool = byte & 0x80 != 0;
-    var shift: u6 = 4;
-    while (cont) {
-        byte = reader.takeByte() catch unreachable;
-        h.size |= (byte << shift);
-        shift += 7;
-        cont = byte >= 0x80;
-    }
-    return h;
-}
-
 fn loadBlob(reader: *Reader, a: Allocator, _: Io) error{
     ReadFailed,
     OutOfMemory,
@@ -375,7 +378,7 @@ fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: All
     var buf: [20]u8 = (try reader.takeArray(20)).*;
     const sha = Sha.init(buf[0..]);
 
-    const basefree: []u8, const basedata: []const u8, const basetype: PackedObjectTypes =
+    const basefree: []u8, const basedata: []const u8, const basetype: PackedObject.Kind =
         switch (objs.loadObjectOrDelta(sha, a, io) catch return error.ObjectMissing) {
             .pack => |pk| .{ pk.data, pk.data, pk.header.kind },
             .file => |fdata| switch (fdata) {
@@ -424,7 +427,7 @@ fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Obje
 
 pub fn loadData(pack: Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
     var reader = std.Io.Reader.fixed(pack.bytes[offset..]);
-    const h = parseObjHeader(&reader);
+    const h: PackedObject.Header = try .take(&reader);
 
     return .{
         .header = h,
