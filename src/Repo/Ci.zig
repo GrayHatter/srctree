@@ -474,8 +474,11 @@ pub const Cache = struct {
     }
 
     pub fn inject(c: *Cache, dest_dir: Io.Dir, _: Allocator, io: Io) !void {
+        if (!Cache.enabled()) {
+            log.info("CI.Cache disabled by config", .{});
+            return;
+        }
         log.info("CI.Cache inject", .{});
-        if (!Cache.enabled()) return;
         c.dir.renamePreserve("zig-cache", dest_dir, ".zig-cache", io) catch |err| {
             if (err == error.NotDir) return; // expected
             log.err("unable to inject cache {}", .{err});
