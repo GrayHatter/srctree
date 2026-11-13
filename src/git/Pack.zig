@@ -251,7 +251,7 @@ pub fn getReaderOffset(pack: Pack, offset: u32) !Reader {
     return pack.bytes[offset];
 }
 
-fn loadBlob(reader: *Reader, a: Allocator, _: Io) error{
+fn loadBytes(reader: *Reader, a: Allocator, _: Io) error{
     ReadFailed,
     OutOfMemory,
     StreamTooLong,
@@ -432,7 +432,7 @@ pub fn loadData(pack: Pack, offset: usize, objs: *const Objects, a: Allocator, i
     return .{
         .header = h,
         .data = switch (h.kind) {
-            .commit, .tree, .blob, .tag => try loadBlob(&reader, a, io),
+            .commit, .tree, .blob, .tag => try loadBytes(&reader, a, io),
             .ofs_delta => return try pack.loadDeltaOffset(&reader, offset, objs, a, io),
             .ref_delta => return try pack.loadDeltaRef(&reader, offset, objs, a, io),
             .invalid => {
