@@ -152,7 +152,7 @@ fn loadFile(objs: Objects, sha: Sha, a: Allocator, io: Io) LoadError!Any {
             const data = zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
             return .{ .blob = .init(sha, .file, data, data) };
         } else if (startsWith(u8, take, "tree ")) {
-            const data = zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
+            const data = zl.reader.allocRemaining(a, .limited(0x2000)) catch unreachable;
             return .{ .tree = .init(sha, data) };
         } else if (startsWith(u8, take, "commit ")) {
             const data = zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;

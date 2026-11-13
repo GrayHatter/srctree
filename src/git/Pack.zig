@@ -47,9 +47,9 @@ pub const PackedObject = struct {
 pub fn init(dir: Io.Dir, name: []const u8, io: Io) !Pack {
     if (name.len > 70) return error.UnsupportedPackFormat;
     var filename: [100]u8 = undefined;
-    const ifd = try dir.openFile(io, try bufPrint(&filename, "{s}.idx", .{name}), .{});
+    const ifd = try dir.openFile(io, try print(&filename, "{s}.idx", .{name}), .{});
     defer ifd.close(io);
-    const pfd = try dir.openFile(io, try bufPrint(&filename, "{s}.pack", .{name}), .{});
+    const pfd = try dir.openFile(io, try print(&filename, "{s}.pack", .{name}), .{});
     defer pfd.close(io);
     var pack = Pack{
         .pack = try mmap(pfd, io),
@@ -258,17 +258,24 @@ fn loadBlob(reader: *Reader, a: Allocator, _: Io) error{
     return try zl.reader.allocRemaining(a, .limited(0xffffff));
 }
 
-fn readVarInt(reader: *Reader) !usize {
-    var byte: usize = try reader.takeByte();
-    var base: usize = byte & 0x7F;
-    while (byte >= 0x80) {
-        base += 1;
-        byte = try reader.takeByte();
-        base = (base << 7) + (byte & 0x7F);
+pub const VarInt = enum(usize) {
+    _,
+
+    pub fn read(r: *Reader) !VarInt {
+        var byte: usize = try r.takeByte();
+        var base: usize = byte & 0x7F;
+        while (byte >= 0x80) {
+            base += 1;
+            byte = try r.takeByte();
+            base = (base << 7) + (byte & 0x7F);
+        }
+        return @fromBackingInt(base);
     }
-    //std.debug.print("varint = {}\n", .{base});
-    return base;
-}
+
+    pub fn int(vi: VarInt) usize {
+        return @backingInt(vi);
+    }
+};
 
 fn deltaInst(reader: *Reader, writer: *Writer, base: []const u8) !usize {
     const readb: usize = try reader.takeByte();
@@ -324,8 +331,8 @@ fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: All
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    _ = try readVarInt(&zl.reader);
-    _ = try readVarInt(&zl.reader);
+    _ = try VarInt.read(&zl.reader);
+    _ = try VarInt.read(&zl.reader);
     var buffer: Writer.Allocating = .init(a);
     while (true) _ = deltaInst(&zl.reader, &buffer.writer, basedata) catch break;
     return .{
@@ -336,15 +343,15 @@ fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: All
 
 fn loadDeltaOffset(self: Pack, reader: *Reader, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
     // fd pos is offset + 2-ish because of the header read
-    const srclen = try readVarInt(reader);
+    const srclen = try VarInt.read(reader);
 
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    _ = try readVarInt(&zl.reader);
-    _ = try readVarInt(&zl.reader);
+    _ = try VarInt.read(&zl.reader);
+    _ = try VarInt.read(&zl.reader);
 
-    const baseobj_offset = offset - srclen;
+    const baseobj_offset = offset - srclen.int();
     const baseobj = try self.loadData(baseobj_offset, objs, a, io);
     defer a.free(baseobj.data);
 
@@ -422,7 +429,7 @@ const zlib = std.compress.flate;
 const MAP_TYPE = std.os.linux.MAP_TYPE;
 const Reader = std.Io.Reader;
 const Writer = std.Io.Writer;
-const bufPrint = std.fmt.bufPrint;
+const print = std.fmt.bufPrint;
 const eql = std.mem.eql;
 const endsWith = std.mem.endsWith;
 const startsWith = std.mem.startsWith;
