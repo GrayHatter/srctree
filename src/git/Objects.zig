@@ -17,6 +17,17 @@ pub const Any = union(Kind) {
     };
 };
 
+pub const LoadError = error{
+    Ambiguous,
+    ObjectCorrupt,
+    ObjectInvalid,
+    ObjectMissing,
+    OtherFileSys,
+    OutOfMemory,
+    ShaNotFound,
+    StreamTooLong,
+} || Dir.OpenError;
+
 pub fn init(d: Dir, io: Io) !Objects {
     const dir: Dir = try d.openDir(io, "./objects", .{ .iterate = true });
     return .{ .dir = dir, .packs = &.{} };
@@ -28,12 +39,50 @@ pub fn initPacks(objs: *Objects, a: Allocator, io: Io) !void {
     objs.packs = try Pack.initAllFromDir(pack_dir, a, io);
 }
 
+pub fn load(objs: Objects, sha: Sha, a: Allocator, io: Io) !Any {
+    log.debug("load {f}", .{sha.text()});
+    return try objs.loadFromPacks(sha, a, io) orelse try objs.loadFile(sha, a, io);
+}
+
 pub fn raze(objs: Objects, a: Allocator, io: Io) void {
     objs.dir.close(io);
     for (objs.packs) |pack| {
         pack.raze();
     }
     a.free(objs.packs);
+}
+
+pub fn loadObjectOrDelta(objs: Objects, sha: Sha, a: Allocator, io: Io) !union(enum) {
+    pack: Pack.PackedObject,
+    file: Any,
+} {
+    for (objs.packs) |pack| {
+        if (try pack.contains(sha)) |offset| {
+            return .{ .pack = try pack.loadData(offset, &objs, a, io) };
+        }
+    }
+    return .{ .file = try objs.loadFile(sha, a, io) };
+}
+
+pub fn resolveSha(objs: Objects, sha: Sha, io: Io) !Sha {
+    if (sha.hash != .partial) return sha;
+    if (sha.hash.partial.len < 6) return error.TooShort; // not supported
+
+    for (objs.packs) |pack| if (pack.expandPrefix(sha.hash.partial)) |expanded| {
+        return expanded;
+    } else |err| switch (err) {
+        error.ShaNotFound => continue,
+        error.Ambiguous => return error.Ambiguous,
+    };
+
+    var nsha = sha;
+    var file = objs.findFileSha(&nsha, io) catch |err| switch (err) {
+        error.FileNotFound => return error.ShaNotFound,
+        else => return err,
+    };
+    file.close(io);
+
+    return nsha;
 }
 
 fn findFileSha(objs: Objects, sha: *Sha, io: Io) LoadError!Io.File {
@@ -45,15 +94,15 @@ fn findFileSha(objs: Objects, sha: *Sha, io: Io) LoadError!Io.File {
         .partial => |pt| pt.bytes[0],
     };
 
-    const objdir = bufPrint(&fb, "./{x}", .{byte}) catch unreachable;
+    const objdir = print(&fb, "./{x}", .{byte}) catch unreachable;
     const dir = try objs.dir.openDir(io, objdir, .{ .iterate = true });
     defer dir.close(io);
     var itr = dir.iterate();
-    const text = bufPrint(&fb, "{f}", .{std.fmt.alt(sha.*, .fmtHex)}) catch unreachable;
+    const text = print(&fb, "{f}", .{std.fmt.alt(sha.*, .fmtHex)}) catch unreachable;
 
     while (itr.next(io) catch null) |file| {
         if (startsWith(u8, file.name, text[2..])) {
-            sha.* = .init(bufPrint(&fb, "{x}{s}", .{ byte, file.name[0..] }) catch unreachable);
+            sha.* = .init(print(&fb, "{x}{s}", .{ byte, file.name[0..] }) catch unreachable);
             return dir.openFile(io, file.name, .{}) catch return error.OtherFileSys;
         }
     }
@@ -71,10 +120,10 @@ fn findFile(objs: Objects, sha: Sha, io: Io) LoadError!Io.File {
         .sha256 => |sh| &sh,
     };
     var fb: [2048]u8 = @splat(0);
-    const grouped = bufPrint(&fb, "./{s}/{s}", .{ text[0..2], text[2..] }) catch unreachable;
+    const grouped = print(&fb, "./{s}/{s}", .{ text[0..2], text[2..] }) catch unreachable;
     const file = objs.dir.openFile(io, grouped, .{}) catch |err| switch (err) {
         error.FileNotFound => {
-            const exact = bufPrint(&fb, "./{s}", .{text[0..]}) catch unreachable;
+            const exact = print(&fb, "./{s}", .{text[0..]}) catch unreachable;
             return objs.dir.openFile(io, exact, .{}) catch |err2| switch (err2) {
                 error.FileNotFound => {
                     log.warn("unable to find commit '{s}'", .{text[0..]});
@@ -87,17 +136,6 @@ fn findFile(objs: Objects, sha: Sha, io: Io) LoadError!Io.File {
     };
     return file;
 }
-
-pub const LoadError = error{
-    Ambiguous,
-    ObjectCorrupt,
-    ObjectInvalid,
-    ObjectMissing,
-    OtherFileSys,
-    OutOfMemory,
-    ShaNotFound,
-    StreamTooLong,
-} || Dir.OpenError;
 
 fn loadFile(objs: Objects, sha: Sha, a: Allocator, io: Io) LoadError!Any {
     var file = try objs.findFile(sha, io);
@@ -155,44 +193,6 @@ fn loadFromPacks(objs: Objects, sha: Sha, a: Allocator, io: Io) LoadError!?Any {
     return null;
 }
 
-pub fn loadObjectOrDelta(objs: Objects, sha: Sha, a: Allocator, io: Io) !union(enum) {
-    pack: Pack.PackedObject,
-    file: Any,
-} {
-    for (objs.packs) |pack| {
-        if (try pack.contains(sha)) |offset| {
-            return .{ .pack = try pack.loadData(offset, &objs, a, io) };
-        }
-    }
-    return .{ .file = try objs.loadFile(sha, a, io) };
-}
-
-pub fn load(objs: Objects, sha: Sha, a: Allocator, io: Io) !Any {
-    log.debug("load {f}", .{sha.text()});
-    return try objs.loadFromPacks(sha, a, io) orelse try objs.loadFile(sha, a, io);
-}
-
-pub fn resolveSha(objs: Objects, sha: Sha, io: Io) !Sha {
-    if (sha.hash != .partial) return sha;
-    if (sha.hash.partial.len < 6) return error.TooShort; // not supported
-
-    for (objs.packs) |pack| if (pack.expandPrefix(sha.hash.partial)) |expanded| {
-        return expanded;
-    } else |err| switch (err) {
-        error.ShaNotFound => continue,
-        error.Ambiguous => return error.Ambiguous,
-    };
-
-    var nsha = sha;
-    var file = objs.findFileSha(&nsha, io) catch |err| switch (err) {
-        error.FileNotFound => return error.ShaNotFound,
-        else => return err,
-    };
-    file.close(io);
-
-    return nsha;
-}
-
 test "read pack" {
     const a = std.testing.allocator;
     const io = std.testing.io;
@@ -245,20 +245,18 @@ test "hopefully a delta" {
 
 test {
     var fb: [2048]u8 = @splat(0);
-    const objdir = try bufPrint(&fb, "./objects/{x}", .{([1]u8{0})[0..1]});
+    const objdir = try print(&fb, "./objects/{x}", .{([1]u8{0})[0..1]});
     try std.testing.expectEqualStrings("./objects/00", objdir);
 }
 
 const std = @import("std");
+const log = std.log.scoped(.git_objects);
+const zlib = std.compress.flate;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const File = Io.File;
 const Dir = Io.Dir;
-const zlib = std.compress.flate;
-const bufPrint = std.fmt.bufPrint;
-const log = std.log.scoped(.git_objects);
+const print = std.fmt.bufPrint;
 const startsWith = std.mem.startsWith;
-const findScalar = std.mem.findScalar;
 const Sha = @import("Sha.zig");
 const Pack = @import("Pack.zig");
 const Blob = @import("blob.zig");
