@@ -3,6 +3,20 @@ packs: []Pack,
 
 const Objects = @This();
 
+pub const Any = union(Kind) {
+    blob: Blob,
+    tree: Tree,
+    commit: Commit,
+    tag: Tag,
+
+    pub const Kind = enum {
+        blob,
+        tree,
+        commit,
+        tag,
+    };
+};
+
 pub fn init(d: Dir, io: Io) !Objects {
     const dir: Dir = try d.openDir(io, "./objects", .{ .iterate = true });
     return .{ .dir = dir, .packs = &.{} };
@@ -234,20 +248,6 @@ test {
     const objdir = try bufPrint(&fb, "./objects/{x}", .{([1]u8{0})[0..1]});
     try std.testing.expectEqualStrings("./objects/00", objdir);
 }
-
-pub const Any = union(Kind) {
-    blob: Blob,
-    tree: Tree,
-    commit: Commit,
-    tag: Tag,
-
-    pub const Kind = enum {
-        blob,
-        tree,
-        commit,
-        tag,
-    };
-};
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
