@@ -1,4 +1,4 @@
-pack: []u8,
+bytes: []u8,
 idx: []u8,
 format: enum { sha1, sha256 } = .sha1,
 pack_header: *Header = undefined,
@@ -52,7 +52,7 @@ pub fn init(dir: Io.Dir, name: []const u8, io: Io) !Pack {
     const pfd = try dir.openFile(io, try print(&filename, "{s}.pack", .{name}), .{});
     defer pfd.close(io);
     var pack = Pack{
-        .pack = try mmap(pfd, io),
+        .bytes = try mmap(pfd, io),
         .idx = try mmap(ifd, io),
         .format = if (name.len < 60) .sha1 else .sha256,
     };
@@ -70,32 +70,32 @@ pub fn initAllFromDir(dir: Io.Dir, a: Allocator, io: Io) ![]Pack {
     return try packs.toOwnedSlice(a);
 }
 
-fn prepare(self: *Pack) !void {
-    try self.prepareIdx();
-    try self.preparePack();
+fn prepare(pack: *Pack) !void {
+    try pack.prepareIdx();
+    try pack.preparePack();
 }
 
-fn prepareIdx(self: *Pack) !void {
-    return if (self.format == .sha1)
-        self.prepareIdxWidth(20)
+fn prepareIdx(pack: *Pack) !void {
+    return if (pack.format == .sha1)
+        pack.prepareIdxWidth(20)
     else
-        self.prepareIdxWidth(32);
+        pack.prepareIdxWidth(32);
 }
 
-fn prepareIdxWidth(self: *Pack, comptime width: u8) !void {
-    self.idx_header = @ptrCast(@alignCast(self.idx.ptr));
-    const count = @byteSwap(self.idx_header.fanout[255]);
-    self.objnames = self.idx[258 * 4 ..][0 .. width * count];
-    self.crc.ptr = @ptrCast(@alignCast(self.idx[258 * 4 + width * count ..].ptr));
-    self.crc.len = count;
-    self.offsets.ptr = @ptrCast(@alignCast(self.idx[258 * 4 + (width + 4) * count ..].ptr));
-    self.offsets.len = count;
+fn prepareIdxWidth(pack: *Pack, comptime width: u8) !void {
+    pack.idx_header = @ptrCast(@alignCast(pack.idx.ptr));
+    const count = @byteSwap(pack.idx_header.fanout[255]);
+    pack.objnames = pack.idx[258 * 4 ..][0 .. width * count];
+    pack.crc.ptr = @ptrCast(@alignCast(pack.idx[258 * 4 + width * count ..].ptr));
+    pack.crc.len = count;
+    pack.offsets.ptr = @ptrCast(@alignCast(pack.idx[258 * 4 + (width + 4) * count ..].ptr));
+    pack.offsets.len = count;
 
-    self.hugeoffsets = null;
+    pack.hugeoffsets = null;
 }
 
-fn preparePack(self: *Pack) !void {
-    self.idx_header = @ptrCast(@alignCast(self.idx.ptr));
+fn preparePack(pack: *Pack) !void {
+    pack.idx_header = @ptrCast(@alignCast(pack.idx.ptr));
 }
 
 fn mmap(f: Io.File, io: Io) ![]u8 {
@@ -109,13 +109,13 @@ fn munmap(mem: []align(std.heap.page_size_min) const u8) void {
 
 /// the packidx fanout is a 0xFF count table of u32 the sum count for that
 /// byte which translates the start position for that byte in the main table
-pub fn fanOut(self: Pack, i: u8) u32 {
-    return @byteSwap(self.idx_header.fanout[i]);
+pub fn fanOut(pack: Pack, i: u8) u32 {
+    return @byteSwap(pack.idx_header.fanout[i]);
 }
 
-pub fn fanOutCount(self: Pack, i: u8) u32 {
-    if (i == 0) return self.fanOut(i);
-    return self.fanOut(i) - self.fanOut(i - 1);
+pub fn fanOutCount(pack: Pack, i: u8) u32 {
+    if (i == 0) return pack.fanOut(i);
+    return pack.fanOut(i) - pack.fanOut(i - 1);
 }
 
 fn orderSha(lhs: []const u8, rhs: []const u8) std.math.Order {
@@ -135,18 +135,18 @@ pub fn contains(pack: Pack, sha: Sha) error{Ambiguous}!?u32 {
     }
 }
 
-pub fn containsWidth(self: Pack, comptime width: u8, sha: Sha) error{Ambiguous}!?u32 {
+pub fn containsWidth(pack: Pack, comptime width: u8, sha: Sha) error{Ambiguous}!?u32 {
     const shabin: []const u8 = switch (sha.hash) {
         .sha1 => &sha.hash.sha1,
         .sha256 => &sha.hash.sha256,
         .partial => sha.hash.partial.bytes[0..@divFloor(sha.hash.partial.len, 2)],
     };
-    const count: usize = self.fanOutCount(shabin[0]);
+    const count: usize = pack.fanOutCount(shabin[0]);
     if (count == 0) return null;
 
-    const start: usize = if (shabin[0] > 0) self.fanOut(shabin[0] - 1) else 0;
+    const start: usize = if (shabin[0] > 0) pack.fanOut(shabin[0] - 1) else 0;
 
-    const objnames_ptr: [*][width]u8 = @ptrCast(self.objnames[start * width ..][0 .. count * width]);
+    const objnames_ptr: [*][width]u8 = @ptrCast(pack.objnames[start * width ..][0 .. count * width]);
     const objnames = objnames_ptr[0..count];
 
     var left: usize = 0;
@@ -173,7 +173,7 @@ pub fn containsWidth(self: Pack, comptime width: u8, sha: Sha) error{Ambiguous}!
         } else if (f > 0 and startsWith(u8, objnames[f - 1][0..width], shabin)) {
             return error.Ambiguous;
         }
-        return @byteSwap(self.offsets[f + start]);
+        return @byteSwap(pack.offsets[f + start]);
     }
 
     return null;
@@ -186,15 +186,15 @@ pub fn expandPrefix(pack: Pack, partial_sha: Sha.Partial) error{ Ambiguous, ShaN
     };
 }
 
-pub fn expandPrefixWidth(self: Pack, width: comptime_int, partial_sha: Sha.Partial) error{ Ambiguous, ShaNotFound }!Sha {
+pub fn expandPrefixWidth(pack: Pack, width: comptime_int, partial_sha: Sha.Partial) error{ Ambiguous, ShaNotFound }!Sha {
     const len: usize = @divFloor(partial_sha.len, 2);
     const partial: []const u8 = partial_sha.bytes[0..len];
-    const count: usize = self.fanOutCount(partial[0]);
+    const count: usize = pack.fanOutCount(partial[0]);
     if (count == 0) return error.ShaNotFound;
 
-    const start: usize = if (partial[0] > 0) self.fanOut(partial[0] - 1) else 0;
+    const start: usize = if (partial[0] > 0) pack.fanOut(partial[0] - 1) else 0;
 
-    const objnames_ptr: [*][width]u8 = @ptrCast(self.objnames[start * width ..][0 .. count * width]);
+    const objnames_ptr: [*][width]u8 = @ptrCast(pack.objnames[start * width ..][0 .. count * width]);
     const objnames = objnames_ptr[0..count];
 
     var left: usize = 0;
@@ -225,9 +225,9 @@ pub fn expandPrefixWidth(self: Pack, width: comptime_int, partial_sha: Sha.Parti
     return error.ShaNotFound;
 }
 
-pub fn getReaderOffset(self: Pack, offset: u32) !Reader {
-    if (offset > self.pack.len) return error.WTF;
-    return self.pack[offset];
+pub fn getReaderOffset(pack: Pack, offset: u32) !Reader {
+    if (offset > pack.bytes.len) return error.WTF;
+    return pack.bytes[offset];
 }
 
 fn parseObjHeader(reader: *Reader) PackedObject.Header {
@@ -400,7 +400,7 @@ fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: All
     };
 }
 
-fn loadDeltaOffset(self: Pack, reader: *Reader, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
     // fd pos is offset + 2-ish because of the header read
     const srclen = try VarInt.read(reader);
 
@@ -411,7 +411,7 @@ fn loadDeltaOffset(self: Pack, reader: *Reader, offset: usize, objs: *const Obje
     _ = try VarInt.read(&zl.reader);
 
     const baseobj_offset = offset - srclen.int();
-    const baseobj = try self.loadData(baseobj_offset, objs, a, io);
+    const baseobj = try pack.loadData(baseobj_offset, objs, a, io);
     defer a.free(baseobj.data);
 
     var buffer: Writer.Allocating = .init(a);
@@ -422,16 +422,16 @@ fn loadDeltaOffset(self: Pack, reader: *Reader, offset: usize, objs: *const Obje
     };
 }
 
-pub fn loadData(self: Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
-    var reader = std.Io.Reader.fixed(self.pack[offset..]);
+pub fn loadData(pack: Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+    var reader = std.Io.Reader.fixed(pack.bytes[offset..]);
     const h = parseObjHeader(&reader);
 
     return .{
         .header = h,
         .data = switch (h.kind) {
             .commit, .tree, .blob, .tag => try loadBlob(&reader, a, io),
-            .ofs_delta => return try self.loadDeltaOffset(&reader, offset, objs, a, io),
-            .ref_delta => return try self.loadDeltaRef(&reader, offset, objs, a, io),
+            .ofs_delta => return try pack.loadDeltaOffset(&reader, offset, objs, a, io),
+            .ref_delta => return try pack.loadDeltaRef(&reader, offset, objs, a, io),
             .invalid => {
                 log.err("obj type ({}) not implemented", .{h.kind});
                 return error.ObjectInvalid;
@@ -440,8 +440,8 @@ pub fn loadData(self: Pack, offset: usize, objs: *const Objects, a: Allocator, i
     };
 }
 
-pub fn resolveOffset(self: Pack, sha: Sha, offset: usize, objs: *const Objects, a: Allocator, io: Io) !Objects.Any {
-    const resolved = try self.loadData(offset, objs, a, io);
+pub fn resolveOffset(pack: Pack, sha: Sha, offset: usize, objs: *const Objects, a: Allocator, io: Io) !Objects.Any {
+    const resolved = try pack.loadData(offset, objs, a, io);
     errdefer a.free(resolved.data);
     if (sha.eql(.empty)) @panic("unreachable");
 
@@ -456,9 +456,9 @@ pub fn resolveOffset(self: Pack, sha: Sha, offset: usize, objs: *const Objects, 
     };
 }
 
-pub fn raze(self: Pack) void {
-    munmap(@alignCast(self.pack));
-    munmap(@alignCast(self.idx));
+pub fn raze(pack: Pack) void {
+    munmap(@alignCast(pack.bytes));
+    munmap(@alignCast(pack.idx));
 }
 
 pub const Error = Reader.Error || error{
