@@ -64,6 +64,16 @@ pub const PackedObject = struct {
     };
 };
 
+pub const Error = Reader.Error || error{
+    Ambiguous,
+    ObjectInvalid,
+    ObjectMissing,
+    OutOfMemory,
+    PackCorrupt,
+    PackRef,
+    StreamTooLong,
+};
+
 /// assumes name ownership
 pub fn init(dir: Io.Dir, name: []const u8, io: Io) !Pack {
     if (name.len > 70) return error.UnsupportedPackFormat;
@@ -463,16 +473,6 @@ pub fn raze(pack: Pack) void {
     munmap(@alignCast(pack.bytes));
     munmap(@alignCast(pack.idx));
 }
-
-pub const Error = Reader.Error || error{
-    Ambiguous,
-    ObjectInvalid,
-    ObjectMissing,
-    OutOfMemory,
-    PackCorrupt,
-    PackRef,
-    StreamTooLong,
-};
 
 const Sha = @import("Sha.zig");
 const Objects = @import("Objects.zig");
