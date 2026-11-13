@@ -426,7 +426,7 @@ fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Obje
 }
 
 pub fn loadData(pack: Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
-    var reader = std.Io.Reader.fixed(pack.bytes[offset..]);
+    var reader: Reader = .fixed(pack.bytes[offset..]);
     const h: PackedObject.Header = try .take(&reader);
 
     return .{
