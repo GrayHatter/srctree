@@ -277,39 +277,98 @@ pub const VarInt = enum(usize) {
     }
 };
 
-fn deltaInst(reader: *Reader, writer: *Writer, base: []const u8) !usize {
-    const readb: usize = try reader.takeByte();
-    if (readb == 0) {
-        std.debug.print("INVALID INSTRUCTION 0x00\n", .{});
-        @panic("Invalid state :<");
-    }
-    if (readb >= 0x80) {
-        // std.debug.print("COPY {b:0>3} {b:0>4}\n", .{
-        //     (readb & 0b1110000) >> 4,
-        //     (readb & 0b1111),
-        // });
-        var offs: usize = 0;
-        if (readb & 1 != 0) offs |= @as(usize, try reader.takeByte()) << 0;
-        if (readb & 2 != 0) offs |= @as(usize, try reader.takeByte()) << 8;
-        if (readb & 4 != 0) offs |= @as(usize, try reader.takeByte()) << 16;
-        if (readb & 8 != 0) offs |= @as(usize, try reader.takeByte()) << 24;
-        //std.debug.print("    offs: {:12} {b:0>32} \n", .{ offs, offs });
-        var size: usize = 0;
-        if (readb & 16 != 0) size |= @as(usize, try reader.takeByte()) << 0;
-        if (readb & 32 != 0) size |= @as(usize, try reader.takeByte()) << 8;
-        if (readb & 64 != 0) size |= @as(usize, try reader.takeByte()) << 16;
+pub const Instruction = packed struct(u8) {
+    offset_8: bool,
+    offset_16: bool,
+    offset_24: bool,
+    offset_32: bool,
+    size_8: bool,
+    size_16: bool,
+    size_24: bool,
+    packed_offset: bool,
 
-        if (size == 0) size = 0x10000;
-        //std.debug.print("    size: {:12}         {b:0>24} \n", .{ size, size });
-        //std.debug.print("COPY {: >4} {: >4}\n", .{ offs, size });
-        if (size != try writer.write(base[offs..][0..size]))
-            @panic("write didn't not fail");
-        return size;
-    } else {
-        _ = try writer.write(try reader.take(readb));
-        //std.debug.print("INSERT {} \n", .{readb});
-        return readb;
+    pub const Pair = struct { u32, u24 };
+
+    pub fn take(r: *Reader) !Instruction {
+        const ins = try r.takeStruct(Instruction, .little);
+        if (@backingInt(ins) == 0) return error.Invalid;
+        return ins;
     }
+
+    /// Returns error.ReadDirect if bytes need to be read directly
+    pub fn offsetSize(inst: Instruction, r: *Reader) !Pair {
+        if (!inst.packed_offset) return error.ReadDirect;
+        const offset: u32 = offset: {
+            const byte: u32 = if (inst.offset_8) try r.takeByte() else 0;
+            const word: u32 = if (inst.offset_16) try r.takeByte() else 0;
+            const midd: u32 = if (inst.offset_24) try r.takeByte() else 0;
+            const high: u32 = if (inst.offset_32) try r.takeByte() else 0;
+            break :offset (high << 24) | (midd << 16) | (word << 8) | byte;
+        };
+
+        const size: u24 = size: {
+            const byte: u24 = if (inst.size_8) try r.takeByte() else 0;
+            const word: u24 = if (inst.size_16) try r.takeByte() else 0;
+            const high: u24 = if (inst.size_24) try r.takeByte() else 0;
+            const size = (high << 16) | (word << 8) | byte;
+
+            break :size if (size == 0) 0x10000 else size;
+        };
+
+        return .{ offset, size };
+    }
+
+    test offsetSize {
+        var r: Reader = .fixed(&.{0x80});
+
+        const I: Instruction = try .take(&r);
+        try std.testing.expectEqual(Instruction{
+            .offset_8 = false,
+            .offset_16 = false,
+            .offset_24 = false,
+            .offset_32 = false,
+            .size_8 = false,
+            .size_16 = false,
+            .size_24 = false,
+            .packed_offset = true,
+        }, I);
+        const offset, const size = try I.offsetSize(&r);
+        try std.testing.expectEqual(0, offset);
+        try std.testing.expectEqual(0x10000, size);
+    }
+
+    pub fn stream(inst: Instruction, r: *Reader, w: *Writer, bytes: []const u8) !void {
+        const offset, const size = inst.offsetSize(r) catch |e| switch (e) {
+            error.ReadDirect => return try w.writeAll(try r.take(@backingInt(inst))),
+            else => return e,
+        };
+
+        try w.writeAll(bytes[offset..][0..size]);
+    }
+};
+
+test Instruction {
+    var r: Reader = .fixed(&.{0x80});
+    const i: Instruction = try .take(&r);
+    try std.testing.expectEqual(Instruction{
+        .offset_8 = false,
+        .offset_16 = false,
+        .offset_24 = false,
+        .offset_32 = false,
+        .size_8 = false,
+        .size_16 = false,
+        .size_24 = false,
+        .packed_offset = true,
+    }, i);
+    r = .fixed(&.{0x00});
+    const e = Instruction.take(&r);
+
+    try std.testing.expectError(error.Invalid, e);
+}
+
+fn deltaInst(reader: *Reader, writer: *Writer, base: []const u8) !void {
+    const inst: Instruction = try .take(reader);
+    try inst.stream(reader, writer, base);
 }
 
 fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
