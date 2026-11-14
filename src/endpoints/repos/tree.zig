@@ -22,7 +22,7 @@ fn readme(blobs: []Git.Blob, repo: *const Git.Repo, a: Allocator, io: Io) !?[]co
 pub fn tree(ctx: *Frame, rd: RouteData, repo: *Git.Repo, files: *Git.Tree) Router.Error!void {
     const now: i64 = Io.Clock.real.now(ctx.io).toSeconds();
     const c = if (rd.ref) |ref|
-        switch (repo.objects.load(.init(ref), ctx.alloc, ctx.io) catch return error.InvalidURI) {
+        switch (repo.objects.loadNow(.init(ref), ctx.alloc, ctx.io) catch return error.InvalidURI) {
             .commit => |cm| cm,
             else => return error.DataInvalid,
         }

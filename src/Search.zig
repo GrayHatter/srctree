@@ -488,7 +488,7 @@ const Exclude = struct {
         var itr = tree.iterate();
         while (itr.next()) |obj| {
             if (eql(u8, obj.name, ".gitattributes")) {
-                switch (git_repo.objects.load(obj.sha, a, io) catch return error.ServerFault) {
+                switch (git_repo.objects.loadNow(obj.sha, a, io) catch return error.ServerFault) {
                     .tree, .commit, .tag => break,
                     .blob => |b| {
                         var r: Reader = .fixed(b.data.blob);
@@ -934,31 +934,17 @@ fn searchTree(
             continue;
         }
         search.quota -|= 1;
-        var object = repo.git.objects.load(obj.sha, search.alloc, io) catch |err| switch (err) {
+        var object = repo.git.objects.loadNow(obj.sha, search.alloc, io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.ShaNotFound,
-            error.ObjectMissing,
-            error.ObjectCorrupt,
-            error.ObjectInvalid,
-            error.FileNotFound,
-            error.NameTooLong,
-            error.BadPathName,
+            error.ObjectNotFound,
+            error.CorruptObject,
             => return error.CorruptRepo,
             error.StreamTooLong => continue,
             error.Canceled => return,
-            error.SystemResources,
-            error.AccessDenied,
-            error.PermissionDenied,
-            error.NoDevice,
-            error.ProcessFdQuotaExceeded,
-            error.SystemFdQuotaExceeded,
-            error.NetworkNotFound,
-            error.SymLinkLoop,
-            error.OtherFileSys,
-            => return error.Io,
+            error.Io => return error.Io,
             error.Ambiguous => unreachable, // corrupted repo?
-            error.NotDir => unreachable,
-            error.Unexpected => unreachable,
+            else => unreachable,
         };
         switch (object) {
             .tree => |*t| for (search.rules.items) |r| {

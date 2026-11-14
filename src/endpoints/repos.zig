@@ -319,7 +319,7 @@ fn repoBlock(name: []const u8, repo: *Repo, a: Allocator, io: Io) !S.ReposHtml.R
     var tag_list: std.ArrayList(Git.Tag) = .empty;
     for (repo.git.refs.map.keys(), repo.git.refs.map.values()) |tag_name, ref| switch (ref) {
         .tag => tag_list.append(a, Git.Tag.fromObject(
-            repo.git.objects.load(ref.resolve(&repo.git) catch continue, a, io) catch continue,
+            repo.git.objects.loadNow(ref.resolve(&repo.git) catch continue, a, io) catch continue,
             a.dupe(u8, tag_name) catch unreachable,
         ) catch continue) catch unreachable,
         else => {},
@@ -442,7 +442,6 @@ const ROUTE = verse.Router.ROUTE;
 const Humanize = @import("../humanize.zig");
 const Repo = @import("../Repo.zig");
 const Git = @import("../git.zig");
-//const Commits = @import("repos/commits.zig");
 const Diffs = @import("repos/diffs.zig");
 
 const Delta = @import("../types.zig").Delta;

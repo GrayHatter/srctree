@@ -150,7 +150,7 @@ pub const Sort = struct {
                 var tags_left: std.ArrayList(Git.Tag) = .empty;
                 for (l.git.refs.map.keys(), l.git.refs.map.values()) |name, ref| switch (ref) {
                     .tag => tags_left.append(ctx.alloc, Git.Tag.fromObject(
-                        l.git.objects.load(ref.resolve(&l.git) catch continue, ctx.alloc, ctx.io) catch continue,
+                        l.git.objects.loadNow(ref.resolve(&l.git) catch continue, ctx.alloc, ctx.io) catch continue,
                         ctx.alloc.dupe(u8, name) catch unreachable,
                     ) catch continue) catch unreachable,
                     else => {},
@@ -159,7 +159,7 @@ pub const Sort = struct {
                 var tags_right: std.ArrayList(Git.Tag) = .empty;
                 for (r.git.refs.map.keys(), r.git.refs.map.values()) |name, ref| switch (ref) {
                     .tag => tags_right.append(ctx.alloc, Git.Tag.fromObject(
-                        r.git.objects.load(ref.resolve(&r.git) catch continue, ctx.alloc, ctx.io) catch continue,
+                        r.git.objects.loadNow(ref.resolve(&r.git) catch continue, ctx.alloc, ctx.io) catch continue,
                         ctx.alloc.dupe(u8, name) catch unreachable,
                     ) catch continue) catch unreachable,
                     else => {},

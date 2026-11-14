@@ -9,9 +9,8 @@ pub const Error = error{
     Canceled,
     Io,
     NotATree,
-    ObjectCorrupt,
-    ObjectInvalid,
-    ObjectMissing,
+    CorruptObject,
+    ObjectNotFound,
     OutOfMemory,
     StreamTooLong,
 };
@@ -51,34 +50,14 @@ pub fn fromCommit(
     var tree = root_commit.loadTreeDescend(starting_tree.basepath, repo, a, io) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         error.OutOfMemory => return error.OutOfMemory,
-        error.ObjectCorrupt => return error.ObjectCorrupt,
-        error.ObjectInvalid => return error.ObjectInvalid,
+        error.CorruptObject => return error.CorruptObject,
         error.StreamTooLong => return error.StreamTooLong,
-        error.ShaNotFound,
-        error.FileNotFound,
-        error.ObjectMissing,
-        => return error.ObjectMissing,
+        error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
         error.NotATree => return error.NotATree,
         error.CurrentTree => starting_tree.*,
-        error.InvalidTreeSha,
-        error.PathNotFound,
-        error.InvalidPath,
-        => // Assume the file/directory was added in the previous commit
-        unreachable,
-        error.SystemResources,
-        error.AccessDenied,
-        error.PermissionDenied,
-        error.NoDevice,
-        error.ProcessFdQuotaExceeded,
-        error.SystemFdQuotaExceeded,
-        error.SymLinkLoop,
-        error.NetworkNotFound,
-        error.NameTooLong,
-        error.BadPathName,
-        error.NotDir,
-        error.OtherFileSys,
-        => return error.Io,
-        error.Unexpected => unreachable, // TODO fix, stdlib says it's impossible but.....
+        // Assume the file/directory was added in the previous commit
+        error.InvalidTreeSha, error.PathNotFound => unreachable,
+        error.Io => return error.Io,
         error.Ambiguous => unreachable, // TODO
     };
     defer tree.raze(a);
@@ -90,7 +69,6 @@ pub fn fromCommit(
             parent = p;
         } else |err| switch (err) {
             error.NoParent,
-            error.ObjectInvalid,
             => { // Finish, and bail out if we can't find the parent
                 for (search_list, 0..) |search_ish, i|
                     if (search_ish) |search| {
@@ -101,23 +79,10 @@ pub fn fromCommit(
             },
             error.Canceled => return error.Canceled,
             error.OutOfMemory => return error.OutOfMemory,
-            error.NotACommit, error.ObjectCorrupt => return error.ObjectCorrupt,
-            error.FileNotFound, error.ShaNotFound, error.ObjectMissing => return error.ObjectMissing,
+            error.NotACommit, error.CorruptObject => return error.CorruptObject,
+            error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
             error.StreamTooLong => return error.StreamTooLong,
-            error.SystemResources,
-            error.AccessDenied,
-            error.PermissionDenied,
-            error.NoDevice,
-            error.ProcessFdQuotaExceeded,
-            error.SystemFdQuotaExceeded,
-            error.SymLinkLoop,
-            error.NetworkNotFound,
-            error.NameTooLong,
-            error.BadPathName,
-            error.OtherFileSys,
-            error.NotDir,
-            => return error.Io,
-            error.Unexpected => unreachable,
+            error.Io => return error.Io,
             error.Ambiguous => unreachable, // TODO
         }
 
@@ -128,9 +93,9 @@ pub fn fromCommit(
             error.CurrentTree => {},
             error.InvalidTreeSha,
             error.PathNotFound,
-            error.InvalidPath, // Assume the file/directory was added in the previous commit
-            error.ObjectInvalid,
-            => {
+            error.NotATree,
+            error.CorruptObject,
+            => { // Assume the file/directory was added in the previous commit
                 for (search_list, 0..) |search_ish, i| {
                     if (search_ish) |search| {
                         found += 1;
@@ -142,27 +107,10 @@ pub fn fromCommit(
 
             error.Canceled => return error.Canceled,
             error.OutOfMemory => return error.OutOfMemory,
-            error.ObjectCorrupt => return error.ObjectCorrupt,
-            error.ObjectMissing => return error.ObjectMissing,
+            error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
             error.StreamTooLong => return error.StreamTooLong,
-            error.SystemResources,
-            error.AccessDenied,
-            error.PermissionDenied,
-            error.NoDevice,
-            error.ProcessFdQuotaExceeded,
-            error.SystemFdQuotaExceeded,
-            error.SymLinkLoop,
-            error.NetworkNotFound,
-            error.NameTooLong,
-            error.BadPathName,
-            => return error.Io,
-            error.Unexpected => unreachable,
-            error.FileNotFound => unreachable,
-            error.NotDir => unreachable,
+            error.Io => return error.Io,
             error.Ambiguous => unreachable,
-            error.ShaNotFound => unreachable,
-            error.OtherFileSys => unreachable,
-            error.NotATree => unreachable,
         }
 
         for (search_list, 0..) |*search_ish, i| {

@@ -101,7 +101,7 @@ pub fn iterate(cmt: Commit, repo: *const Repo) Commiterator {
 pub fn toParent(self: Commit, idx: u8, repo: *const Repo, a: Allocator, io: Io) !Commit {
     if (idx >= self.parent.len) return error.NoParent;
     if (self.parent[idx]) |parent| {
-        return switch (try repo.objects.load(parent, a, io)) {
+        return switch (try repo.objects.loadNow(parent, a, io)) {
             .commit => |c| c,
             else => error.NotACommit,
         };
@@ -109,23 +109,34 @@ pub fn toParent(self: Commit, idx: u8, repo: *const Repo, a: Allocator, io: Io) 
     return error.NoParent;
 }
 
-pub fn loadTree(commit: Commit, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    return switch (try repo.objects.load(commit.tree, a, io)) {
+pub const LoadTreeError = error{
+    NotATree,
+    CurrentTree,
+    InvalidTreeSha,
+    PathNotFound,
+} || Objects.LoadError;
+
+pub fn loadTree(commit: Commit, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
+    return switch (try repo.objects.loadNow(commit.tree, a, io)) {
         .tree => |t| t,
         else => error.NotATree,
     };
 }
 
-pub fn loadTreeDescend(commit: Commit, baseN: ?[]const u8, repo: *const Repo, a: Allocator, io: Io) !Tree {
+pub fn loadTreeDescend(commit: Commit, baseN: ?[]const u8, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
     const base = baseN orelse return commit.loadTree(repo, a, io);
-    switch (try repo.objects.load(commit.tree, a, io)) {
+    switch (try repo.objects.loadNow(commit.tree, a, io)) {
         .tree => |t| {
             if (t.descend(base, repo, a, io)) |des| {
                 defer t.raze(a);
                 return des;
             } else |err| switch (err) {
                 error.CurrentTree => return t,
-                else => return err,
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NotATree => return error.NotATree,
+                error.InvalidTreeSha => return error.InvalidTreeSha,
+                error.PathNotFound => return error.PathNotFound,
+                error.InvalidPath => return error.PathNotFound,
             }
         },
         else => return error.NotATree,

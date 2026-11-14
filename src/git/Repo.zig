@@ -159,7 +159,7 @@ pub fn findRemote(self: *const Repo, name: []const u8) ?Remote {
 }
 
 pub fn loadBlob(repo: Repo, sha: Sha, a: Allocator, io: Io) !Blob {
-    return switch (try repo.objects.load(sha, a, io)) {
+    return switch (try repo.objects.loadNow(sha, a, io)) {
         .blob => |b| b,
         else => error.NotABlob,
     };
@@ -330,7 +330,7 @@ pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
         .sha => |s| return repo.commit(s, a, io),
         .ref => |r| {
             const head_ref = try repo.ref(r);
-            const obj = try repo.objects.load(head_ref, a, io);
+            const obj = try repo.objects.loadNow(head_ref, a, io);
             return obj.commit;
         },
         else => unreachable,
@@ -340,7 +340,7 @@ pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
 pub fn commit(self: *const Repo, sha: Sha, a: Allocator, io: Io) !Commit {
     if (sha.hash == .partial) {
         const full_sha = try self.objects.resolveSha(sha, io);
-        return switch (try self.objects.load(full_sha, a, io)) {
+        return switch (try self.objects.loadNow(full_sha, a, io)) {
             .commit => |c| {
                 var cmt = c;
                 cmt.sha = full_sha;
@@ -348,7 +348,7 @@ pub fn commit(self: *const Repo, sha: Sha, a: Allocator, io: Io) !Commit {
             },
             else => error.NotACommit,
         };
-    } else return switch (try self.objects.load(sha, a, io)) {
+    } else return switch (try self.objects.loadNow(sha, a, io)) {
         .commit => |c| c,
         else => error.NotACommit,
     };
@@ -364,7 +364,7 @@ pub fn description(self: Repo, a: Allocator, io: Io) ![]u8 {
         var buf: [0x400]u8 = undefined;
         var reader = file.reader(io, &buf);
         try reader.interface.fillMore();
-        const desc = trim(u8, try reader.interface.takeDelimiterExclusive('\n'), " \n\r\t");
+        const desc = trim(u8, try reader.interface.takeDelimiter('\n') orelse &.{}, " \n\r\t");
 
         if (find(u8, desc, "Unnamed repository; edit this file") != null)
             return error.DefaultDescription;

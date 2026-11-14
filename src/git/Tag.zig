@@ -26,7 +26,7 @@ pub fn initOwned(sha: Sha, data: []u8) !Tag {
     return tag;
 }
 
-pub fn fromObject(obj: Object, name: []u8) !Tag {
+pub fn fromObject(obj: Objects.LoadNow, name: []u8) !Tag {
     return switch (obj) {
         .tag => |tag| try .fromSlice(tag.sha, tag.bytes),
         .commit => |cmt| try .lightTag(cmt.sha, name, cmt.bytes),
@@ -180,4 +180,4 @@ const eql = std.mem.eql;
 const splitScalar = std.mem.splitScalar;
 const Sha = @import("Sha.zig");
 const Actor = @import("Actor.zig");
-const Object = @import("Objects.zig").Any;
+const Objects = @import("Objects.zig");

@@ -13,7 +13,7 @@ pub fn list(f: *Frame) Router.Error!void {
         switch (ref) {
             .tag => |t| {
                 const sha: Git.Sha = .init(t);
-                const obj = repo.objects.load(sha, f.alloc, f.io) catch |err| {
+                const obj = repo.objects.loadNow(sha, f.alloc, f.io) catch |err| {
                     log.err("{}", .{err});
                     continue;
                 };

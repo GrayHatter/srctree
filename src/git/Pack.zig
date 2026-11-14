@@ -80,7 +80,7 @@ pub const PackedObject = struct {
         }
     };
 
-    const Kind = enum(u3) {
+    pub const Kind = enum(u3) {
         invalid = 0,
         commit = 1,
         tree = 2,
@@ -93,8 +93,8 @@ pub const PackedObject = struct {
 
 pub const Error = Reader.Error || error{
     Ambiguous,
-    ObjectInvalid,
-    ObjectMissing,
+    CorruptObject,
+    ObjectNotFound,
     OutOfMemory,
     PackCorrupt,
     PackRef,
@@ -160,6 +160,10 @@ fn mmap(f: Io.File, io: Io) ![]align(page_align) u8 {
 
 fn munmap(mem: []align(page_align) const u8) void {
     system.munmap(mem);
+}
+
+pub fn offsetReader(p: *const Pack, offset: usize) Reader {
+    return .fixed(p.bytes[offset..]);
 }
 
 fn orderSha(lhs: []const u8, rhs: []const u8) std.math.Order {
@@ -274,7 +278,7 @@ pub fn getReaderOffset(pack: Pack, offset: u32) !Reader {
     return pack.bytes[offset];
 }
 
-fn loadBytes(reader: *Reader, a: Allocator, _: Io) error{
+fn loadBytes(reader: *Reader, a: Allocator) error{
     ReadFailed,
     OutOfMemory,
     StreamTooLong,
@@ -397,12 +401,15 @@ test Instruction {
     try std.testing.expectError(error.Invalid, e);
 }
 
-fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
-    var buf: [20]u8 = (try reader.takeArray(20)).*;
-    const sha = Sha.init(buf[0..]);
+fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+    log.debug("loadDeltaRef hit", .{});
+    const sha = switch (p.format) {
+        .sha1 => Sha.init(try reader.take(20)),
+        .sha256 => Sha.init(try reader.take(32)),
+    };
 
     const basefree: []u8, const basedata: []const u8, const basetype: PackedObject.Kind =
-        switch (objs.loadObjectOrDelta(sha, a, io) catch return error.ObjectMissing) {
+        switch (objs.loadObjectOrDeltaNow(sha, a, io) catch return error.ObjectNotFound) {
             .pack => |pk| .{ pk.data, pk.data, pk.header.kind },
             .file => |fdata| switch (fdata) {
                 .blob => |b| .{ b.data.blob, b.data.blob, .blob },
@@ -453,37 +460,55 @@ fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Obje
     };
 }
 
-pub fn loadData(pack: Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
-    var reader: Reader = .fixed(pack.bytes[offset..]);
+pub fn loadData(p: *const Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+    var reader = p.offsetReader(offset);
     const h: PackedObject.Header = try .take(&reader);
 
     return .{
         .header = h,
         .data = switch (h.kind) {
-            .commit, .tree, .blob, .tag => try loadBytes(&reader, a, io),
-            .ofs_delta => return try pack.loadDeltaOffset(&reader, offset, objs, a, io),
-            .ref_delta => return try pack.loadDeltaRef(&reader, offset, objs, a, io),
+            .commit, .tree, .blob, .tag => try loadBytes(&reader, a),
+            .ofs_delta => return try p.loadDeltaOffset(&reader, offset, objs, a, io),
+            .ref_delta => return try p.loadDeltaRef(&reader, objs, a, io),
             .invalid => {
                 log.err("obj type ({}) not implemented", .{h.kind});
-                return error.ObjectInvalid;
+                return error.CorruptObject;
             },
         },
     };
 }
 
-pub fn resolveOffset(pack: Pack, sha: Sha, offset: usize, objs: *const Objects, a: Allocator, io: Io) !Objects.Any {
-    const resolved = try pack.loadData(offset, objs, a, io);
-    errdefer a.free(resolved.data);
-    if (sha.eql(.empty)) @panic("unreachable");
+fn resolveDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, io: Io) Error!Objects.Any.Kind {
+    log.debug("resolveDeltaRef hit", .{});
+    const sha = switch (p.format) {
+        .sha1 => Sha.init(try reader.take(20)),
+        .sha256 => Sha.init(try reader.take(32)),
+    };
+    const any = objs.load(sha, io) catch return error.ObjectNotFound;
+    return any.kind;
+}
 
-    return switch (resolved.header.kind) {
-        .blob => .{ .blob = .init(sha, .file, resolved.data, resolved.data) },
-        .tree => .{ .tree = .init(sha, resolved.data) },
-        .commit => .{ .commit = Commit.initOwned(sha, resolved.data) catch return error.ObjectCorrupt },
-        .tag => .{ .tag = Tag.initOwned(sha, resolved.data) catch return error.ObjectCorrupt },
-        .invalid => return error.ObjectInvalid,
-        .ofs_delta => return error.DeltaOffset,
-        .ref_delta => return error.DeltaRef,
+pub fn resolveOffset(p: *const Pack, sha: Sha, offset: usize, objs: *const Objects, io: Io) Error!Objects.Any {
+    if (sha.eql(.empty)) @panic("unreachable");
+    var reader = p.offsetReader(offset);
+    const header: PackedObject.Header = try .take(&reader);
+
+    return switch (header.kind) {
+        .blob => .blob(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        .tree => .tree(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        .commit => .commit(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        .tag => .tag(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        .ofs_delta => {
+            const newoffset = try VarInt.read(&reader);
+            return try p.resolveOffset(sha, offset - newoffset.int(), objs, io);
+        },
+        .ref_delta => switch (try p.resolveDeltaRef(&reader, objs, io)) {
+            .blob => .blob(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+            .tree => .tree(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+            .commit => .commit(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+            .tag => .tag(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        },
+        .invalid => return error.CorruptObject,
     };
 }
 

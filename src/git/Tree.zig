@@ -17,7 +17,7 @@ pub fn init(sha: Sha, blob: []u8) Tree {
 }
 
 pub fn loadSha(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    const new = try repo.objects.load(sha, a, io);
+    const new = try repo.objects.loadNow(sha, a, io);
     if (new != .tree) {
         std.log.err("sha {f}", .{sha.text()});
         unreachable;
@@ -110,7 +110,7 @@ pub fn descend(from: *const Tree, path: []const u8, repo: *const Repo, a: Alloca
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        if (repo.objects.load(next.sha, a, io)) |new| switch (new) {
+        if (repo.objects.loadNow(next.sha, a, io)) |new| switch (new) {
             .tree => |new_tree| {
                 errdefer new_tree.raze(a);
 
@@ -151,7 +151,7 @@ pub fn descendBlob(from: *const Tree, path: []const u8, repo: *const Repo, a: Al
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        if (repo.objects.load(next.sha, a, io)) |new| switch (new) {
+        if (repo.objects.loadNow(next.sha, a, io)) |new| switch (new) {
             .tree => |new_tree| {
                 errdefer new_tree.raze(a);
 
