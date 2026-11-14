@@ -47,28 +47,25 @@ pub fn status(ci: *Ci, a: Allocator, io: Io) !bool {
 
     while (itr.next()) |next| {
         if (eql(u8, next.name, "build.zig.zon")) {
-            const blob = try repo.git.objects.loadNow(next.sha, a, io);
-            switch (blob) {
-                .blob => if (find(u8, blob.blob.data.blob, ".srctree =")) |_| {
-                    defer blob.blob.raze(a);
-                    ci.conf_bytes = try a.dupeSentinel(u8, blob.blob.data.blob, 0);
-                    var diag: std.zon.parse.Diagnostics = .{ .errors = &.{} };
-                    ci.zon_conf = std.zon.parse.fromSlice(CiZon, .{
-                        .gpa = a,
-                        .arena = ci.zon_arena.?.allocator(),
-                        .source = ci.conf_bytes,
-                        .diagnostics = &diag,
-                        .ignore_unknown_fields = true,
-                    }) catch |err| {
-                        log.err("unable to parse zon {}", .{err});
-                        return false;
-                    };
+            const blob = try repo.git.objects.loadNow(git.Blob, next.sha, a, io);
+            if (find(u8, blob.data.blob, ".srctree =")) |_| {
+                defer blob.raze(a);
+                ci.conf_bytes = try a.dupeSentinel(u8, blob.data.blob, 0);
+                var diag: std.zon.parse.Diagnostics = .{ .errors = &.{} };
+                ci.zon_conf = std.zon.parse.fromSlice(CiZon, .{
+                    .gpa = a,
+                    .arena = ci.zon_arena.?.allocator(),
+                    .source = ci.conf_bytes,
+                    .diagnostics = &diag,
+                    .ignore_unknown_fields = true,
+                }) catch |err| {
+                    log.err("unable to parse zon {}", .{err});
+                    return false;
+                };
 
-                    ci.enabled = true;
-                    return ci.enabled;
-                } else return false,
-                else => unreachable,
-            }
+                ci.enabled = true;
+                return ci.enabled;
+            } else return false;
         }
     }
     return ci.enabled;

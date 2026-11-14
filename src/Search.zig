@@ -488,21 +488,20 @@ const Exclude = struct {
         var itr = tree.iterate();
         while (itr.next()) |obj| {
             if (eql(u8, obj.name, ".gitattributes")) {
-                switch (git_repo.objects.loadNow(obj.sha, a, io) catch return error.ServerFault) {
-                    .tree, .commit, .tag => break,
-                    .blob => |b| {
-                        var r: Reader = .fixed(b.data.blob);
-                        while (r.takeSentinel('\n')) |line| {
-                            if (endsWith(u8, line, "linguist-vendored") or endsWith(u8, line, " binary")) {
-                                // Hacky guess instead of actually pattern
-                                // matching, (sorry)
-                                if (find(u8, line, "/** ")) |idx| {
-                                    try e.list.append(a, line[0..idx]);
-                                }
-                            }
-                        } else |_| break;
-                    },
-                }
+                const b = git_repo.objects.loadNow(git.Blob, obj.sha, a, io) catch |err| switch (err) {
+                    error.WrongType => break,
+                    else => return error.ServerFault,
+                };
+                var r: Reader = .fixed(b.data.blob);
+                while (r.takeSentinel('\n')) |line| {
+                    if (endsWith(u8, line, "linguist-vendored") or endsWith(u8, line, " binary")) {
+                        // Hacky guess instead of actually pattern
+                        // matching, (sorry)
+                        if (find(u8, line, "/** ")) |idx| {
+                            try e.list.append(a, line[0..idx]);
+                        }
+                    }
+                } else |_| break;
             }
         }
     }
@@ -934,7 +933,7 @@ fn searchTree(
             continue;
         }
         search.quota -|= 1;
-        var object = repo.git.objects.loadNow(obj.sha, search.alloc, io) catch |err| switch (err) {
+        var any = repo.git.objects.load(obj.sha, io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.ShaNotFound,
             error.ObjectNotFound,
@@ -946,8 +945,8 @@ fn searchTree(
             error.Ambiguous => unreachable, // corrupted repo?
             else => unreachable,
         };
-        switch (object) {
-            .tree => |*t| for (search.rules.items) |r| {
+        switch (any.kind) {
+            .tree => for (search.rules.items) |r| {
                 search.meta.checked +|= 1;
                 search.quota -|= 1;
                 switch (r.rule) {
@@ -958,7 +957,7 @@ fn searchTree(
                             .file = .{
                                 .repo_name = repo.name.?,
                                 .path = path,
-                                .sha = t.sha.text(),
+                                .sha = any.sha.text(),
                                 .hit_idx = 0,
                                 .line = 0,
                                 .line_count = 0,
@@ -968,11 +967,15 @@ fn searchTree(
                     },
                     .is, .kind, .repo, .target, .sort => {},
                 }
-            } else search.searchTree(t, repo, path, io) catch |err| {
-                log.err("search error {}", .{err});
-                continue;
+            } else {
+                const t = repo.git.objects.loadNow(git.Tree, obj.sha, search.alloc, io) catch continue;
+                defer t.raze(search.alloc);
+                search.searchTree(&t, repo, path, io) catch |err| {
+                    log.err("search error {}", .{err});
+                    continue;
+                };
             },
-            .blob => |*b| {
+            .blob => {
                 _ = syntax.Language.guessFromName(path[0 .. path.len - 1]) orelse continue;
                 for (search.rules.items) |r| {
                     search.meta.checked +|= 1;
@@ -986,7 +989,7 @@ fn searchTree(
                                 .file = .{
                                     .repo_name = repo.name.?,
                                     .path = path[0 .. path.len - 1],
-                                    .sha = b.sha.text(),
+                                    .sha = any.sha.text(),
                                     .hit_idx = 0,
                                     .line = 0,
                                     .line_count = 0,
@@ -996,7 +999,10 @@ fn searchTree(
                         },
                         .is, .kind, .repo, .target, .sort => {},
                     }
-                } else try search.searchInBlob(repo, path[0 .. path.len - 1], b);
+                } else {
+                    const b = repo.git.objects.loadNow(git.Blob, obj.sha, search.alloc, io) catch continue;
+                    try search.searchInBlob(repo, path[0 .. path.len - 1], &b);
+                }
             },
 
             .commit, .tag => return error.CorruptedRepo,
@@ -1004,7 +1010,7 @@ fn searchTree(
     }
 }
 
-fn searchInBlob(search: *Search, repo: *Repo, path: []const u8, b: *git.Blob) !void {
+fn searchInBlob(search: *Search, repo: *Repo, path: []const u8, b: *const git.Blob) !void {
     for (search.rules.items) |r| {
         if (search.quota == 0) return;
         search.quota -|= 1;

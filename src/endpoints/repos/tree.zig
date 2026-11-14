@@ -11,7 +11,7 @@ fn filenameIsHidden(name: []const u8) bool {
 fn readme(blobs: []Git.Blob, repo: *const Git.Repo, a: Allocator, io: Io) !?[]const u8 {
     for (blobs) |obj| {
         if (isReadme(obj.name)) {
-            const resolve = repo.blob(obj.sha, a, io) catch return error.Unknown;
+            const resolve = repo.load(Git.Blob, obj.sha, a, io) catch return error.Unknown;
             const readme_html = htmlReadme(resolve.data.blob, a, io) catch unreachable;
             return try a.print("{f}", .{readme_html[0]});
         }
@@ -22,10 +22,7 @@ fn readme(blobs: []Git.Blob, repo: *const Git.Repo, a: Allocator, io: Io) !?[]co
 pub fn tree(ctx: *Frame, rd: RouteData, repo: *Git.Repo, files: *Git.Tree) Router.Error!void {
     const now: i64 = Io.Clock.real.now(ctx.io).toSeconds();
     const c = if (rd.ref) |ref|
-        switch (repo.objects.loadNow(.init(ref), ctx.alloc, ctx.io) catch return error.InvalidURI) {
-            .commit => |cm| cm,
-            else => return error.DataInvalid,
-        }
+        repo.objects.loadNow(Git.Commit, .init(ref), ctx.alloc, ctx.io) catch return error.InvalidURI
     else
         repo.HEAD(ctx.alloc, ctx.io) catch return error.Unknown;
 

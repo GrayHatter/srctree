@@ -2,10 +2,7 @@ name: []const u8,
 sha: Sha,
 
 pub fn toCommit(self: Branch, repo: *const Repo, a: Allocator, io: std.Io) !Commit {
-    switch (try repo.objects.loadNow(self.sha, a, io)) {
-        .commit => |c| return c,
-        else => return error.NotACommit,
-    }
+    return try repo.objects.loadNow(Commit, self.sha, a, io);
 }
 
 pub fn raze(self: Branch, a: Allocator) void {

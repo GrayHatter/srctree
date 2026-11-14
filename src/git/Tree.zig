@@ -17,12 +17,7 @@ pub fn init(sha: Sha, blob: []u8) Tree {
 }
 
 pub fn loadSha(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    const new = try repo.objects.loadNow(sha, a, io);
-    if (new != .tree) {
-        std.log.err("sha {f}", .{sha.text()});
-        unreachable;
-    }
-    return new.tree;
+    return try repo.objects.loadNow(Tree, sha, a, io);
 }
 
 pub fn checkout(t: Tree, dir: Io.Dir, repo: *const Repo, a: Allocator, io: Io) !void {
@@ -110,33 +105,30 @@ pub fn descend(from: *const Tree, path: []const u8, repo: *const Repo, a: Alloca
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        if (repo.objects.loadNow(next.sha, a, io)) |new| switch (new) {
-            .tree => |new_tree| {
-                errdefer new_tree.raze(a);
+        if (repo.objects.loadNow(Tree, next.sha, a, io)) |new| {
+            errdefer new.raze(a);
 
-                if (path_itr.next()) |_| {
-                    defer a.free(new_tree.bytes);
-                    const tree: Tree = .{
-                        .bytes = new.tree.bytes,
-                        .sha = new.tree.sha,
-                        .parent = from,
-                        .name = next.name,
-                        .basepath = path_itr.path[0..path_itr.end_index],
-                    };
-                    var child = try tree.descend(path_itr.path[path_itr.start_index..], repo, a, io);
-                    child.basepath = path_itr.path[0..path_itr.end_index];
-                    return child;
-                }
-
-                return .{
-                    .bytes = new.tree.bytes,
-                    .sha = new.tree.sha,
+            if (path_itr.next()) |_| {
+                defer a.free(new.bytes);
+                const tree: Tree = .{
+                    .bytes = new.bytes,
+                    .sha = new.sha,
                     .parent = from,
                     .name = next.name,
                     .basepath = path_itr.path[0..path_itr.end_index],
                 };
-            },
-            inline else => |e| e.raze(a),
+                var child = try tree.descend(path_itr.path[path_itr.start_index..], repo, a, io);
+                child.basepath = path_itr.path[0..path_itr.end_index];
+                return child;
+            }
+
+            return .{
+                .bytes = new.bytes,
+                .sha = new.sha,
+                .parent = from,
+                .name = next.name,
+                .basepath = path_itr.path[0..path_itr.end_index],
+            };
         } else |_| return error.InvalidTreeSha;
     }
     return error.PathNotFound;
@@ -151,33 +143,28 @@ pub fn descendBlob(from: *const Tree, path: []const u8, repo: *const Repo, a: Al
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        if (repo.objects.loadNow(next.sha, a, io)) |new| switch (new) {
-            .tree => |new_tree| {
-                errdefer new_tree.raze(a);
-
-                if (path_itr.next()) |_| {
-                    defer a.free(new_tree.bytes);
-                    const tree = try a.create(Tree);
-                    errdefer a.destroy(tree);
-                    tree.* = .{
-                        .bytes = new.tree.bytes,
-                        .sha = new.tree.sha,
-                        .parent = from,
-                        .name = next.name,
-                        .basepath = path_itr.path[0..path_itr.end_index],
-                    };
-                    return try tree.descendBlob(path_itr.path[path_itr.start_index..], repo, a, io);
-                }
-            },
-            .blob => |temp| {
-                var bl = temp;
+        const new_tree = repo.objects.loadNow(Tree, next.sha, a, io) catch |e| switch (e) {
+            error.WrongType => {
+                var bl = repo.objects.loadNow(Blob, next.sha, a, io) catch unreachable; // TODO
                 bl.name = path_itr.path[path_itr.start_index..];
                 return bl;
             },
-            inline else => |e| e.raze(a),
-        } else |err| {
-            log.err("blob load failed {} {f}", .{ err, next.sha.text() });
-            return error.InvalidTreeSha;
+            else => unreachable, // TODO
+        };
+        errdefer new_tree.raze(a);
+
+        if (path_itr.next()) |_| {
+            defer a.free(new_tree.bytes);
+            const tree = try a.create(Tree);
+            errdefer a.destroy(tree);
+            tree.* = .{
+                .bytes = new_tree.bytes,
+                .sha = new_tree.sha,
+                .parent = from,
+                .name = next.name,
+                .basepath = path_itr.path[0..path_itr.end_index],
+            };
+            return try tree.descendBlob(path_itr.path[path_itr.start_index..], repo, a, io);
         }
     }
     return error.PathNotFound;

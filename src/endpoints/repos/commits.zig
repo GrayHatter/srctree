@@ -55,7 +55,7 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
     }
 
     // lol... I'd forgotten I'd done this. >:)
-    const current: Commit = repo.commit(.init(sha), f.alloc, f.io) catch |err| cmt: {
+    const current: Commit = repo.load(Commit, .init(sha), f.alloc, f.io) catch |err| cmt: {
         std.debug.print("unable to find commit {}, trying expensive fallback\n", .{err});
         // TODO return 404
         var fallback: Commit = repo.HEAD(f.alloc, f.io) catch return error.Unknown;

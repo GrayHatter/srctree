@@ -52,11 +52,11 @@ pub fn fromCommit(
         error.OutOfMemory => return error.OutOfMemory,
         error.CorruptObject => return error.CorruptObject,
         error.StreamTooLong => return error.StreamTooLong,
-        error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
+        error.ShaNotFound, error.ObjectNotFound, error.TreeNotFound => return error.ObjectNotFound,
         error.NotATree => return error.NotATree,
         error.CurrentTree => starting_tree.*,
         // Assume the file/directory was added in the previous commit
-        error.InvalidTreeSha, error.PathNotFound => unreachable,
+        error.WrongType, error.InvalidTreeSha, error.PathNotFound => unreachable,
         error.Io => return error.Io,
         error.Ambiguous => unreachable, // TODO
     };
@@ -79,7 +79,7 @@ pub fn fromCommit(
             },
             error.Canceled => return error.Canceled,
             error.OutOfMemory => return error.OutOfMemory,
-            error.NotACommit, error.CorruptObject => return error.CorruptObject,
+            error.WrongType, error.CorruptObject => return error.CorruptObject,
             error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
             error.StreamTooLong => return error.StreamTooLong,
             error.Io => return error.Io,
@@ -94,6 +94,7 @@ pub fn fromCommit(
             error.InvalidTreeSha,
             error.PathNotFound,
             error.NotATree,
+            error.WrongType,
             error.CorruptObject,
             => { // Assume the file/directory was added in the previous commit
                 for (search_list, 0..) |search_ish, i| {
@@ -107,7 +108,7 @@ pub fn fromCommit(
 
             error.Canceled => return error.Canceled,
             error.OutOfMemory => return error.OutOfMemory,
-            error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
+            error.TreeNotFound, error.ShaNotFound, error.ObjectNotFound => return error.ObjectNotFound,
             error.StreamTooLong => return error.StreamTooLong,
             error.Io => return error.Io,
             error.Ambiguous => unreachable,

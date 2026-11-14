@@ -158,11 +158,8 @@ pub fn findRemote(self: *const Repo, name: []const u8) ?Remote {
     return self.remotes.get(name);
 }
 
-pub fn loadBlob(repo: Repo, sha: Sha, a: Allocator, io: Io) !Blob {
-    return switch (try repo.objects.loadNow(sha, a, io)) {
-        .blob => |b| b,
-        else => error.NotABlob,
-    };
+pub fn load(repo: *const Repo, T: type, sha: Sha, a: Allocator, io: Io) !T {
+    return try repo.objects.loadNow(T, sha, a, io);
 }
 
 fn addRemote(repo: *Repo, ref_name: []const u8, sha: Sha, a: Allocator) !void {
@@ -327,35 +324,13 @@ pub fn resolve(self: Repo, r: Ref) !Sha {
 pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
     const refname = repo.refs.map.get("HEAD") orelse return error.CommitInvalid;
     switch (refname) {
-        .sha => |s| return repo.commit(s, a, io),
+        .sha => |s| return repo.load(Commit, s, a, io),
         .ref => |r| {
             const head_ref = try repo.ref(r);
-            const obj = try repo.objects.loadNow(head_ref, a, io);
-            return obj.commit;
+            return try repo.objects.loadNow(Commit, head_ref, a, io);
         },
         else => unreachable,
     }
-}
-
-pub fn commit(self: *const Repo, sha: Sha, a: Allocator, io: Io) !Commit {
-    if (sha.hash == .partial) {
-        const full_sha = try self.objects.resolveSha(sha, io);
-        return switch (try self.objects.loadNow(full_sha, a, io)) {
-            .commit => |c| {
-                var cmt = c;
-                cmt.sha = full_sha;
-                return cmt;
-            },
-            else => error.NotACommit,
-        };
-    } else return switch (try self.objects.loadNow(sha, a, io)) {
-        .commit => |c| c,
-        else => error.NotACommit,
-    };
-}
-
-pub fn blob(self: Repo, sha: Sha, a: Allocator, io: Io) !Blob {
-    return try self.loadBlob(sha, a, io);
 }
 
 pub fn description(self: Repo, a: Allocator, io: Io) ![]u8 {

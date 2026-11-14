@@ -101,10 +101,7 @@ pub fn iterate(cmt: Commit, repo: *const Repo) Commiterator {
 pub fn toParent(self: Commit, idx: u8, repo: *const Repo, a: Allocator, io: Io) !Commit {
     if (idx >= self.parent.len) return error.NoParent;
     if (self.parent[idx]) |parent| {
-        return switch (try repo.objects.loadNow(parent, a, io)) {
-            .commit => |c| c,
-            else => error.NotACommit,
-        };
+        return try repo.objects.loadNow(Commit, parent, a, io);
     }
     return error.NoParent;
 }
@@ -114,32 +111,37 @@ pub const LoadTreeError = error{
     CurrentTree,
     InvalidTreeSha,
     PathNotFound,
+    TreeNotFound,
 } || Objects.LoadError;
 
 pub fn loadTree(commit: Commit, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
-    return switch (try repo.objects.loadNow(commit.tree, a, io)) {
-        .tree => |t| t,
-        else => error.NotATree,
-    };
+    return try repo.objects.loadNow(Tree, commit.tree, a, io);
 }
 
 pub fn loadTreeDescend(commit: Commit, baseN: ?[]const u8, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
     const base = baseN orelse return commit.loadTree(repo, a, io);
-    switch (try repo.objects.loadNow(commit.tree, a, io)) {
-        .tree => |t| {
-            if (t.descend(base, repo, a, io)) |des| {
-                defer t.raze(a);
-                return des;
-            } else |err| switch (err) {
-                error.CurrentTree => return t,
-                error.OutOfMemory => return error.OutOfMemory,
-                error.NotATree => return error.NotATree,
-                error.InvalidTreeSha => return error.InvalidTreeSha,
-                error.PathNotFound => return error.PathNotFound,
-                error.InvalidPath => return error.PathNotFound,
-            }
-        },
-        else => return error.NotATree,
+    if (repo.objects.loadNow(Tree, commit.tree, a, io)) |tree| {
+        if (tree.descend(base, repo, a, io)) |des| {
+            defer tree.raze(a);
+            return des;
+        } else |err| switch (err) {
+            error.CurrentTree => return tree,
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotATree => return error.NotATree,
+            error.InvalidTreeSha => return error.InvalidTreeSha,
+            error.PathNotFound => return error.PathNotFound,
+            error.InvalidPath => return error.PathNotFound,
+        }
+    } else |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.WrongType => return error.NotATree,
+        error.Io => return error.Io,
+        error.Canceled => return error.Canceled,
+        error.StreamTooLong => return error.StreamTooLong,
+        error.Ambiguous => unreachable,
+        error.CorruptObject => return error.CorruptObject,
+        error.ObjectNotFound => return error.TreeNotFound,
+        error.ShaNotFound => return error.TreeNotFound,
     }
 }
 

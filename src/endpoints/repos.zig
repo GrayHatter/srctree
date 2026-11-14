@@ -318,10 +318,19 @@ fn repoBlock(name: []const u8, repo: *Repo, a: Allocator, io: Io) !S.ReposHtml.R
 
     var tag_list: std.ArrayList(Git.Tag) = .empty;
     for (repo.git.refs.map.keys(), repo.git.refs.map.values()) |tag_name, ref| switch (ref) {
-        .tag => tag_list.append(a, Git.Tag.fromObject(
-            repo.git.objects.loadNow(ref.resolve(&repo.git) catch continue, a, io) catch continue,
-            a.dupe(u8, tag_name) catch unreachable,
-        ) catch continue) catch unreachable,
+        .tag => {
+            const tag: Git.Tag = repo.git.objects.loadNow(Git.Tag, sha, a, io) catch |err| switch (err) {
+                error.WrongType => Git.Tag.fromCommit(
+                    repo.git.objects.loadNow(Git.Commit, sha, a, io) catch return error.ServerFault,
+                    try a.dupe(u8, tag_name),
+                ) catch continue,
+                else => {
+                    log.err("{}", .{err});
+                    continue;
+                },
+            };
+            tag_list.append(a, tag) catch unreachable;
+        },
         else => {},
     };
 

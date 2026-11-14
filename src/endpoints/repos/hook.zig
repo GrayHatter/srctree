@@ -49,7 +49,7 @@ fn update(f: *Frame) Router.Error!void {
     repo.loadData(f.alloc, f.io) catch return error.ServerFault;
 
     const update_data = f.request.data.query.validate(UpdateData) catch return error.DataInvalid;
-    const commit = repo.commit(.init(update_data.newrev), f.alloc, f.io) catch unreachable;
+    const commit = repo.load(git.Commit, .init(update_data.newrev), f.alloc, f.io) catch unreachable;
     const tree = commit.loadTree(&repo, f.alloc, f.io) catch unreachable;
     var blb: git.Blob = undefined;
     var itr = tree.iterate();
@@ -60,8 +60,7 @@ fn update(f: *Frame) Router.Error!void {
         //if (std.mem.eql(u8, blb.name, "build.ffs")) break;
     } else return f.sendHTML(.ok, "plz no 502");
 
-    const resolve = repo.loadBlob(blb.sha, f.alloc, f.io) catch return error.ServerFault;
-    if (resolve.data != .blob) return {};
+    const resolve = repo.load(git.Blob, blb.sha, f.alloc, f.io) catch return error.ServerFault;
     const data = try f.alloc.dupeSentinel(u8, resolve.data.blob, 0);
 
     var arena: std.heap.ArenaAllocator = .init(f.alloc);

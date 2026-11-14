@@ -454,7 +454,7 @@ fn resolveLineRefRepo(
         }
     } else return null;
 
-    var file = try repo.loadBlob(blob_sha, a, io);
+    var file = try repo.load(Git.Blob, blob_sha, a, io);
     var start: usize = 0;
     var end: usize = 0;
     var count: usize, var stride: usize = switch (line_ref) {

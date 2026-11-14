@@ -214,7 +214,7 @@ pub const diffs = struct {
         a: Allocator,
         io: Io,
     ) !void {
-        const cmt = try repo.commit(pr.new, a, io);
+        const cmt = try repo.load(git.Commit, pr.new, a, io);
         var delta: Delta = try .new(env.repo.?, trim(u8, cmt.title, "\n\t "), cmt.body, user, io);
 
         if (try createRef(&delta, dir, pr.old, pr.new, null, io)) {
@@ -298,7 +298,7 @@ pub fn procReceive(in: *Reader, out: *Writer, env: *const Env, a: Allocator, io:
                 const ref = cutPrefix(u8, refroot, "heads/") orelse refroot;
                 if (cutPrefix(u8, ref, "diffs/")) |base| {
                     if (eql(u8, base, "new")) {
-                        const cmt = try repo.commit(pr.new, a, io);
+                        const cmt: git.Commit = try repo.load(git.Commit, pr.new, a, io);
                         const user = cmt.committer.name;
                         if (!env.authenticated) {
                             const head = try repo.HEAD(a, io);

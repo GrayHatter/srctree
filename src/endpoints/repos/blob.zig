@@ -24,10 +24,9 @@ pub fn treeBlob(f: *Frame) Router.Error!void {
 
     if (rd.verb != null and rd.ref != null and isHash(rd.ref.?)) {
         const sha: Git.Sha = .init(rd.ref.?);
-        switch (repo.objects.loadNow(sha, f.alloc, f.io) catch return error.InvalidURI) {
-            .commit => |c| return treeOrBlobAtRef(f, rd, &repo, c),
-            else => return error.DataInvalid,
-        }
+        if (repo.objects.loadNow(Git.Commit, sha, f.alloc, f.io)) |c| {
+            return treeOrBlobAtRef(f, rd, &repo, c);
+        } else |_| return error.InvalidURI;
     }
 
     return treeOrBlobAtRef(f, rd, &repo, cmt);
@@ -76,13 +75,15 @@ fn getBlob(f: *Frame, rd: RouteData, repo: *Git.Repo, tree: Git.Tree) Router.Err
         return error.NotFound;
     };
 
-    var resolve = repo.loadBlob(blb.sha, f.alloc, f.io) catch return error.ServerFault;
-    resolve.name = blob_name;
-    return switch (resolve.data) {
-        .blob => resolve,
-        .tree => error.NotFound,
-        .unloaded => error.ServerFault,
+    var blob = repo.load(Git.Blob, blb.sha, f.alloc, f.io) catch |e| switch (e) {
+        error.WrongType => {
+            // TODO tree redirect
+            return error.NotFound;
+        },
+        else => return error.ServerFault,
     };
+    blob.name = blob_name;
+    return blob;
 }
 
 fn blobCurl(f: *Frame, rd: RouteData, repo: *Git.Repo, tree: Git.Tree) Router.Error!void {

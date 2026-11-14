@@ -12,14 +12,19 @@ pub fn list(f: *Frame) Router.Error!void {
     for (repo.refs.map.keys(), repo.refs.map.values()) |tag_name, ref| {
         switch (ref) {
             .tag => |t| {
-                const sha: Git.Sha = .init(t);
-                const obj = repo.objects.loadNow(sha, f.alloc, f.io) catch |err| {
-                    log.err("{}", .{err});
-                    continue;
-                };
                 const name = try f.alloc.dupe(u8, tag_name);
                 errdefer f.alloc.free(name);
-                const tag: Git.Tag = Git.Tag.fromObject(obj, name) catch continue;
+                const sha: Git.Sha = .init(t);
+                const tag: Git.Tag = repo.objects.loadNow(Git.Tag, sha, f.alloc, f.io) catch |err| switch (err) {
+                    error.WrongType => Git.Tag.fromCommit(
+                        repo.objects.loadNow(Git.Commit, sha, f.alloc, f.io) catch return error.ServerFault,
+                        name,
+                    ) catch continue,
+                    else => {
+                        log.err("{}", .{err});
+                        continue;
+                    },
+                };
                 tags.append(f.alloc, tag) catch return error.ServerFault;
             },
             else => |_, t| log.debug("lol ignoring {}", .{t}),

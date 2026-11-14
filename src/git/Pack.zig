@@ -278,11 +278,7 @@ pub fn getReaderOffset(pack: Pack, offset: u32) !Reader {
     return pack.bytes[offset];
 }
 
-fn loadBytes(reader: *Reader, a: Allocator) error{
-    ReadFailed,
-    OutOfMemory,
-    StreamTooLong,
-}![]u8 {
+fn loadBytes(reader: *Reader, a: Allocator) error{ ReadFailed, OutOfMemory, StreamTooLong }![]u8 {
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: std.compress.flate.Decompress = .init(reader, .zlib, &z_b);
     return try zl.reader.allocRemaining(a, .limited(0xffffff));
@@ -408,29 +404,49 @@ fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Alloca
         .sha256 => Sha.init(try reader.take(32)),
     };
 
-    const basefree: []u8, const basedata: []const u8, const basetype: PackedObject.Kind =
-        switch (objs.loadObjectOrDeltaNow(sha, a, io) catch return error.ObjectNotFound) {
-            .pack => |pk| .{ pk.data, pk.data, pk.header.kind },
-            .file => |fdata| switch (fdata) {
-                .blob => |b| .{ b.data.blob, b.data.blob, .blob },
-                .tree => |t| .{ @constCast(t.bytes), t.bytes, .tree },
-                .commit => |c| .{ c.bytes, c.body, .commit },
-                .tag => |t| .{ t.bytes, t.bytes, .tag },
-            },
-        };
-    defer a.free(basefree);
-
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    _ = try VarInt.read(&zl.reader);
-    _ = try VarInt.read(&zl.reader);
+    log.info("delta ref one {}", .{(try VarInt.read(&zl.reader)).int()});
+    log.info("delta ref two {}", .{(try VarInt.read(&zl.reader)).int()});
     var buffer: Writer.Allocating = .init(a);
+
+    const any = objs.loadObjectOrDelta(sha, io) catch return error.ObjectNotFound;
+    var bytes: []u8 = &.{};
+    var kind: PackedObject.Kind = .invalid;
+
+    switch (any.src) {
+        .pack => |pk| {
+            bytes = (try pk.pack.loadData(pk.offset, objs, a, io)).data;
+        },
+        .file => {
+            switch (any.kind) {
+                .commit => {
+                    bytes = objs.loadFromFileBytes(Commit, sha, a, io) catch unreachable;
+                    kind = .commit;
+                },
+                .tree => {
+                    bytes = objs.loadFromFileBytes(Tree, sha, a, io) catch unreachable;
+                    kind = .tree;
+                },
+                .blob => {
+                    bytes = objs.loadFromFileBytes(Blob, sha, a, io) catch unreachable;
+                    kind = .blob;
+                },
+                .tag => {
+                    bytes = objs.loadFromFileBytes(Tag, sha, a, io) catch unreachable;
+                    kind = .tag;
+                },
+            }
+        },
+    }
+    defer a.free(bytes);
+
     while (true) {
-        Instruction.takeDecode(&zl.reader, &buffer.writer, basedata) catch break;
+        Instruction.takeDecode(&zl.reader, &buffer.writer, bytes) catch break;
     }
     return .{
-        .header = .{ .size = 0, .kind = basetype },
+        .header = .{ .size = 0, .kind = kind },
         .data = try buffer.toOwnedSlice(),
     };
 }
@@ -520,6 +536,8 @@ pub fn raze(pack: Pack) void {
 const Sha = @import("Sha.zig");
 const Objects = @import("Objects.zig");
 const Commit = @import("Commit.zig");
+const Tree = @import("Tree.zig");
+const Blob = @import("blob.zig");
 const Tag = @import("Tag.zig");
 
 const system = @import("../system.zig");
