@@ -1,11 +1,10 @@
-bytes: []u8,
-idx: []u8,
-format: enum { sha1, sha256 } = .sha1,
-pack_header: *Header = undefined,
-idx_header: *IdxHeader = undefined,
-objnames: []u8 = undefined,
-crc: []u32 = undefined,
-offsets: []u32 = undefined,
+bytes: []align(page_align) u8,
+idx: Idx,
+format: Width = .sha1,
+//pack_header: *Header,
+objnames: []u8,
+crc: []u32,
+offsets: []u32,
 hugeoffsets: ?[]u64 = null,
 
 const Pack = @This();
@@ -16,12 +15,40 @@ const Header = extern struct {
     onum: u32 = 0,
 };
 
+pub const Width = enum(u8) {
+    sha1 = 20,
+    sha256 = 32,
+};
+
 /// Packfile v2 support only at this time
 /// marked as extern to enable mmaping the header if useful
-const IdxHeader = extern struct {
-    magic: u32,
-    vnum: u32,
-    fanout: [256]u32,
+const Idx = struct {
+    bytes: []align(page_align) u8,
+    header: *Idx.Header,
+
+    pub const Header = extern struct {
+        magic: u32,
+        vnum: u32,
+        fanout: [256]u32,
+    };
+
+    pub fn init(bytes: []align(page_align) u8) Idx {
+        return .{
+            .bytes = bytes,
+            .header = @ptrCast(bytes.ptr),
+        };
+    }
+
+    /// the packidx fanout is a 0xFF count table of u32 the sum count for that
+    /// byte which translates the start position for that byte in the main table
+    pub fn fanout(idx: *const Idx, i: u8) u32 {
+        return bigToNative(u32, idx.header.fanout[i]);
+    }
+
+    pub fn fanoutCount(idx: *const Idx, i: u8) u32 {
+        if (i == 0) return idx.fanout(0);
+        return idx.fanout(i) - idx.fanout(i - 1);
+    }
 };
 
 pub const PackedObject = struct {
@@ -74,6 +101,8 @@ pub const Error = Reader.Error || error{
     StreamTooLong,
 };
 
+const page_align = std.heap.page_size_min;
+
 /// assumes name ownership
 pub fn init(dir: Io.Dir, name: []const u8, io: Io) !Pack {
     if (name.len > 70) return error.UnsupportedPackFormat;
@@ -82,10 +111,17 @@ pub fn init(dir: Io.Dir, name: []const u8, io: Io) !Pack {
     defer ifd.close(io);
     const pfd = try dir.openFile(io, try print(&filename, "{s}.pack", .{name}), .{});
     defer pfd.close(io);
+
+    const bytes = try mmap(pfd, io);
+    const idx: []align(page_align) u8 = try mmap(ifd, io);
+
     var pack = Pack{
-        .bytes = try mmap(pfd, io),
-        .idx = try mmap(ifd, io),
+        .bytes = bytes,
+        .idx = .init(idx),
         .format = if (name.len < 60) .sha1 else .sha256,
+        .objnames = &.{},
+        .crc = &.{},
+        .offsets = &.{},
     };
     try pack.prepare();
     return pack;
@@ -101,52 +137,29 @@ pub fn initAllFromDir(dir: Io.Dir, a: Allocator, io: Io) ![]Pack {
     return try packs.toOwnedSlice(a);
 }
 
-fn prepare(pack: *Pack) !void {
-    try pack.prepareIdx();
-    try pack.preparePack();
+fn prepare(p: *Pack) !void {
+    if (p.format == .sha1) {
+        try p.prepareWidth(20);
+    } else {
+        try p.prepareWidth(32);
+    }
 }
 
-fn prepareIdx(pack: *Pack) !void {
-    return if (pack.format == .sha1)
-        pack.prepareIdxWidth(20)
-    else
-        pack.prepareIdxWidth(32);
-}
-
-fn prepareIdxWidth(pack: *Pack, comptime width: u8) !void {
-    pack.idx_header = @ptrCast(@alignCast(pack.idx.ptr));
-    const count = @byteSwap(pack.idx_header.fanout[255]);
-    pack.objnames = pack.idx[258 * 4 ..][0 .. width * count];
-    pack.crc.ptr = @ptrCast(@alignCast(pack.idx[258 * 4 + width * count ..].ptr));
-    pack.crc.len = count;
-    pack.offsets.ptr = @ptrCast(@alignCast(pack.idx[258 * 4 + (width + 4) * count ..].ptr));
-    pack.offsets.len = count;
-
+fn prepareWidth(pack: *Pack, comptime width: u8) !void {
+    const count = pack.idx.fanout(255);
+    pack.objnames = pack.idx.bytes[258 * 4 ..][0 .. width * count];
+    pack.crc = @as([]u32, @ptrCast(@alignCast(pack.idx.bytes[258 * 4 + width * count ..])))[0..count];
+    pack.offsets = @as([]u32, @ptrCast(@alignCast(pack.idx.bytes[258 * 4 + (width + 4) * count ..])))[0..count];
     pack.hugeoffsets = null;
 }
 
-fn preparePack(pack: *Pack) !void {
-    pack.idx_header = @ptrCast(@alignCast(pack.idx.ptr));
-}
-
-fn mmap(f: Io.File, io: Io) ![]u8 {
+fn mmap(f: Io.File, io: Io) ![]align(page_align) u8 {
     const stats = try f.stat(io);
     return system.mmap(f.handle, stats.size, .{});
 }
 
-fn munmap(mem: []align(std.heap.page_size_min) const u8) void {
+fn munmap(mem: []align(page_align) const u8) void {
     system.munmap(mem);
-}
-
-/// the packidx fanout is a 0xFF count table of u32 the sum count for that
-/// byte which translates the start position for that byte in the main table
-pub fn fanOut(pack: Pack, i: u8) u32 {
-    return @byteSwap(pack.idx_header.fanout[i]);
-}
-
-pub fn fanOutCount(pack: Pack, i: u8) u32 {
-    if (i == 0) return pack.fanOut(i);
-    return pack.fanOut(i) - pack.fanOut(i - 1);
 }
 
 fn orderSha(lhs: []const u8, rhs: []const u8) std.math.Order {
@@ -172,10 +185,10 @@ pub fn containsWidth(pack: Pack, comptime width: u8, sha: Sha) error{Ambiguous}!
         .sha256 => &sha.hash.sha256,
         .partial => sha.hash.partial.bytes[0..@divFloor(sha.hash.partial.len, 2)],
     };
-    const count: usize = pack.fanOutCount(shabin[0]);
+    const count: usize = pack.idx.fanoutCount(shabin[0]);
     if (count == 0) return null;
 
-    const start: usize = if (shabin[0] > 0) pack.fanOut(shabin[0] - 1) else 0;
+    const start: usize = if (shabin[0] > 0) pack.idx.fanout(shabin[0] - 1) else 0;
 
     const objnames_ptr: [*][width]u8 = @ptrCast(pack.objnames[start * width ..][0 .. count * width]);
     const objnames = objnames_ptr[0..count];
@@ -220,10 +233,10 @@ pub fn expandPrefix(pack: Pack, partial_sha: Sha.Partial) error{ Ambiguous, ShaN
 pub fn expandPrefixWidth(pack: Pack, width: comptime_int, partial_sha: Sha.Partial) error{ Ambiguous, ShaNotFound }!Sha {
     const len: usize = @divFloor(partial_sha.len, 2);
     const partial: []const u8 = partial_sha.bytes[0..len];
-    const count: usize = pack.fanOutCount(partial[0]);
+    const count: usize = pack.idx.fanoutCount(partial[0]);
     if (count == 0) return error.ShaNotFound;
 
-    const start: usize = if (partial[0] > 0) pack.fanOut(partial[0] - 1) else 0;
+    const start: usize = if (partial[0] > 0) pack.idx.fanout(partial[0] - 1) else 0;
 
     const objnames_ptr: [*][width]u8 = @ptrCast(pack.objnames[start * width ..][0 .. count * width]);
     const objnames = objnames_ptr[0..count];
@@ -471,7 +484,7 @@ pub fn resolveOffset(pack: Pack, sha: Sha, offset: usize, objs: *const Objects, 
 
 pub fn raze(pack: Pack) void {
     munmap(@alignCast(pack.bytes));
-    munmap(@alignCast(pack.idx));
+    munmap(@alignCast(pack.idx.bytes));
 }
 
 const Sha = @import("Sha.zig");
@@ -495,4 +508,5 @@ const print = std.fmt.bufPrint;
 const eql = std.mem.eql;
 const endsWith = std.mem.endsWith;
 const startsWith = std.mem.startsWith;
+const bigToNative = std.mem.bigToNative;
 const Decompress = std.compress.flate.Decompress;

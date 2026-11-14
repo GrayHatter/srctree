@@ -205,7 +205,7 @@ test "read pack" {
     var lol: []u8 = "";
 
     for (objs.packs, 0..) |pack, pi| {
-        for (0..@byteSwap(pack.idx_header.fanout[255])) |oi| {
+        for (0..@byteSwap(pack.idx.header.fanout[255])) |oi| {
             const hexy = pack.objnames[oi * 20 .. oi * 20 + 20];
             if (hexy[0] != 0xd2) continue;
             if (false) std.debug.print("{} {} -> {x}\n", .{ pi, oi, hexy });
