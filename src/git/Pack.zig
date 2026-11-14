@@ -363,6 +363,11 @@ pub const Instruction = packed struct(u8) {
         try std.testing.expectEqual(0x10000, size);
     }
 
+    pub fn takeDecode(reader: *Reader, writer: *Writer, base: []const u8) !void {
+        const inst: Instruction = try .take(reader);
+        try inst.stream(reader, writer, base);
+    }
+
     pub fn stream(inst: Instruction, r: *Reader, w: *Writer, bytes: []const u8) !void {
         const offset, const size = inst.offsetSize(r) catch |e| switch (e) {
             error.ReadDirect => return try w.writeAll(try r.take(@backingInt(inst))),
@@ -392,11 +397,6 @@ test Instruction {
     try std.testing.expectError(error.Invalid, e);
 }
 
-fn deltaInst(reader: *Reader, writer: *Writer, base: []const u8) !void {
-    const inst: Instruction = try .take(reader);
-    try inst.stream(reader, writer, base);
-}
-
 fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
     var buf: [20]u8 = (try reader.takeArray(20)).*;
     const sha = Sha.init(buf[0..]);
@@ -419,7 +419,9 @@ fn loadDeltaRef(_: Pack, reader: *Reader, _: usize, objs: *const Objects, a: All
     _ = try VarInt.read(&zl.reader);
     _ = try VarInt.read(&zl.reader);
     var buffer: Writer.Allocating = .init(a);
-    while (true) _ = deltaInst(&zl.reader, &buffer.writer, basedata) catch break;
+    while (true) {
+        Instruction.takeDecode(&zl.reader, &buffer.writer, basedata) catch break;
+    }
     return .{
         .header = .{ .size = 0, .kind = basetype },
         .data = try buffer.toOwnedSlice(),
@@ -441,7 +443,10 @@ fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Obje
     defer a.free(baseobj.data);
 
     var buffer: Writer.Allocating = .init(a);
-    while (true) _ = deltaInst(&zl.reader, &buffer.writer, baseobj.data) catch break;
+    while (true) {
+        Instruction.takeDecode(&zl.reader, &buffer.writer, baseobj.data) catch break;
+    }
+
     return .{
         .header = baseobj.header,
         .data = try buffer.toOwnedSlice(),
