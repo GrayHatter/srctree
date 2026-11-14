@@ -153,19 +153,21 @@ inline fn browserRequest(f: *Frame, ua: *const verse.Request.UserAgent) ?BuildFn
     const bads = [_][]const u8{
         \\"Not;A=Brand";v="8"
         ,
-        \\"Chromium";v="143", "Google Chrome";v="143", "Not_A Brand";v="99"
-        ,
-        \\"Chromium";v="148", "Google Chrome";v="148", "Not/A)Brand";v="99"
-        ,
-        \\"Chromium";v="146", "Not-A.Brand";v="24", "Google Chrome";v="146"
-        ,
-        \\"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"
-        ,
-        \\"Chromium";v="148", "Microsoft Edge";v="148", "Not/A)Brand";v="99"
-        ,
         \\"Not_A Brand";v="8", "Chromium";v=
         ,
         \\"Not/A)Brand";v="99", "Chromium";v=
+        ,
+        \\"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"
+        ,
+        \\"Chromium";v="143", "Google Chrome";v="143", "Not_A Brand";v="99"
+        ,
+        \\"Chromium";v="146", "Not-A.Brand";v="24", "Google Chrome";v="146"
+        ,
+        \\"Chromium";v="148", "Google Chrome";v="148", "Not/A)Brand";v="99"
+        ,
+        \\"Chromium";v="148", "Microsoft Edge";v="148", "Not/A)Brand";v="99"
+        ,
+        \\"Chromium";v="154", "Google Chrome";v="154", "Not A(Brand";v="99"
         ,
     };
     inline for (bads) |bad| {
