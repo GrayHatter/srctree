@@ -161,7 +161,7 @@ pub fn loadObjectOrDelta(objs: *const Objects, sha: Sha, io: Io) !Any {
     return try objs.loadFromFile(sha, io);
 }
 
-pub fn resolveSha(objs: Objects, sha: Sha, io: Io) !Sha {
+pub fn resolveSha(objs: *const Objects, sha: Sha, io: Io) error{ ShaNotFound, TooShort, Io }!Sha {
     if (sha.hash != .partial) return sha;
     if (sha.hash.partial.len < 6) return error.TooShort; // not supported
 
@@ -169,13 +169,14 @@ pub fn resolveSha(objs: Objects, sha: Sha, io: Io) !Sha {
         return expanded;
     } else |err| switch (err) {
         error.ShaNotFound => continue,
-        error.Ambiguous => return error.Ambiguous,
+        error.Ambiguous => return error.TooShort,
     };
 
     var nsha = sha;
     var file = objs.findFileSha(&nsha, io) catch |err| switch (err) {
         error.ShaNotFound => return error.ShaNotFound,
-        else => return err,
+        error.Ambiguous => return error.TooShort,
+        else => return error.Io,
     };
     file.close(io);
 

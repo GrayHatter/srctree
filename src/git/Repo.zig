@@ -158,7 +158,21 @@ pub fn findRemote(self: *const Repo, name: []const u8) ?Remote {
     return self.remotes.get(name);
 }
 
-pub fn load(repo: *const Repo, T: type, sha: Sha, a: Allocator, io: Io) !T {
+pub const LoadError = error{
+    ShaNotFound,
+    TooShort,
+} || Objects.LoadError;
+
+fn loadPartial(repo: *const Repo, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
+    const real = repo.objects.resolveSha(sha, io) catch return error.ShaNotFound;
+    std.debug.assert(real.hash != .partial);
+    return try repo.load(T, real, a, io);
+}
+
+pub fn load(repo: *const Repo, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
+    if (sha.hash == .partial)
+        return repo.loadPartial(T, sha, a, io);
+
     return try repo.objects.loadNow(T, sha, a, io);
 }
 
