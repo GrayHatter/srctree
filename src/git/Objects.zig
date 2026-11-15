@@ -41,6 +41,14 @@ pub fn init(d: Dir, io: Io) !Objects {
     return .{ .dir = dir, .packs = &.{} };
 }
 
+pub fn raze(objs: Objects, a: Allocator, io: Io) void {
+    objs.dir.close(io);
+    for (objs.packs) |pack| {
+        pack.raze();
+    }
+    a.free(objs.packs);
+}
+
 pub fn initPacks(objs: *Objects, a: Allocator, io: Io) !void {
     var pack_dir = try objs.dir.openDir(io, "./pack", .{ .iterate = true });
     defer pack_dir.close(io);
@@ -73,12 +81,60 @@ pub fn meta(objs: *const Objects, sha: Sha, io: Io) !Meta {
     };
 }
 
-pub fn raze(objs: Objects, a: Allocator, io: Io) void {
-    objs.dir.close(io);
-    for (objs.packs) |pack| {
-        pack.raze();
+pub fn metaObjectOrDelta(objs: *const Objects, sha: Sha, io: Io) !Meta {
+    log.debug("loadOrDelta {f}", .{sha.text()});
+    for (objs.packs) |*pack| {
+        if (try pack.contains(sha)) |offset| {
+            return pack.resolveOffset(sha, offset, objs, io);
+        }
     }
-    a.free(objs.packs);
+    return try objs.metaFromFile(sha, io);
+}
+
+fn metaFromPacks(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
+    for (objs.packs) |*pack| {
+        const offset = try pack.contains(sha) orelse continue;
+        const fullsha = switch (sha.hash) {
+            .partial => |p| try pack.expandPrefix(p),
+            else => sha,
+        };
+        return pack.resolveOffset(fullsha, offset, objs, io) catch |err| return switch (err) {
+            error.Canceled => error.Canceled,
+            error.OutOfMemory => error.OutOfMemory,
+            error.ObjectNotFound => error.ObjectNotFound,
+            error.CorruptObject => error.CorruptObject,
+            error.StreamTooLong => error.StreamTooLong,
+            error.PackCorrupt => unreachable,
+            error.EndOfStream => unreachable,
+            error.ReadFailed => unreachable,
+            error.PackRef => unreachable,
+            error.Ambiguous => unreachable,
+        };
+    }
+    return error.ObjectNotFound;
+}
+
+fn metaFromFile(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
+    var file = try objs.findFile(sha, io);
+    var r_b: [zlib.max_window_len]u8 = undefined;
+    var reader = file.reader(io, &r_b);
+    var z_b: [zlib.max_window_len]u8 = undefined;
+    var zl: std.compress.flate.Decompress = .init(&reader.interface, .zlib, &z_b);
+
+    if (zl.reader.takeSentinel(0)) |take| {
+        if (cutPrefix(u8, take, "blob ")) |str| {
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
+        } else if (cutPrefix(u8, take, "tree ")) |str| {
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
+        } else if (cutPrefix(u8, take, "commit ")) |str| {
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
+        } else if (cutPrefix(u8, take, "tag ")) |str| {
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
+        } else {
+            log.info("unknown object type \n{any}", .{take});
+            return error.CorruptObject;
+        }
+    } else |_| return error.CorruptObject;
 }
 
 pub fn loadObjectOrDelta(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) !T {
@@ -90,16 +146,6 @@ pub fn loadObjectOrDelta(objs: *const Objects, T: type, sha: Sha, a: Allocator, 
     if (objs.loadFromFileNow(sha, a, io)) |any| {
         return .{ .file = any };
     } else |e| return e;
-}
-
-pub fn metaObjectOrDelta(objs: *const Objects, sha: Sha, io: Io) !Meta {
-    log.debug("loadOrDelta {f}", .{sha.text()});
-    for (objs.packs) |*pack| {
-        if (try pack.contains(sha)) |offset| {
-            return pack.resolveOffset(sha, offset, objs, io);
-        }
-    }
-    return try objs.metaFromFile(sha, io);
 }
 
 pub fn resolveSha(objs: *const Objects, sha: Sha, io: Io) error{ ShaNotFound, TooShort, Io }!Sha {
@@ -122,6 +168,34 @@ pub fn resolveSha(objs: *const Objects, sha: Sha, io: Io) error{ ShaNotFound, To
     file.close(io);
 
     return nsha;
+}
+
+pub fn loadFromFileBytes(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError![]u8 {
+    var reader = try objs.fromFileReader(sha, a, io);
+    defer a.free(reader.interface.buffer);
+    defer reader.file.close(io);
+
+    var z_b: [zlib.max_window_len * 2]u8 = undefined;
+    var zl: std.compress.flate.Decompress = .init(&reader.interface, .zlib, &z_b);
+
+    if (zl.reader.takeSentinel(0)) |take| {
+        if (startsWith(u8, take, "blob ")) {
+            if (T != Blob) return error.WrongType;
+            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
+        } else if (startsWith(u8, take, "tree ")) {
+            if (T != Tree) return error.WrongType;
+            return zl.reader.allocRemaining(a, .limited(0x20000)) catch unreachable;
+        } else if (startsWith(u8, take, "commit ")) {
+            if (T != Commit) return error.WrongType;
+            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
+        } else if (startsWith(u8, take, "tag ")) {
+            if (T != Tag) return error.WrongType;
+            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
+        } else {
+            log.warn("unknown object type \n{any}", .{take});
+            return error.CorruptObject;
+        }
+    } else |_| return error.CorruptObject;
 }
 
 fn findFileSha(objs: Objects, sha: *Sha, io: Io) LoadError!Io.File {
@@ -183,34 +257,6 @@ fn fromFileReader(objs: *const Objects, sha: Sha, a: Allocator, io: Io) LoadErro
     return file.reader(io, compressed);
 }
 
-pub fn loadFromFileBytes(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError![]u8 {
-    var reader = try objs.fromFileReader(sha, a, io);
-    defer a.free(reader.interface.buffer);
-    defer reader.file.close(io);
-
-    var z_b: [zlib.max_window_len * 2]u8 = undefined;
-    var zl: std.compress.flate.Decompress = .init(&reader.interface, .zlib, &z_b);
-
-    if (zl.reader.takeSentinel(0)) |take| {
-        if (startsWith(u8, take, "blob ")) {
-            if (T != Blob) return error.WrongType;
-            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
-        } else if (startsWith(u8, take, "tree ")) {
-            if (T != Tree) return error.WrongType;
-            return zl.reader.allocRemaining(a, .limited(0x20000)) catch unreachable;
-        } else if (startsWith(u8, take, "commit ")) {
-            if (T != Commit) return error.WrongType;
-            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
-        } else if (startsWith(u8, take, "tag ")) {
-            if (T != Tag) return error.WrongType;
-            return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
-        } else {
-            log.warn("unknown object type \n{any}", .{take});
-            return error.CorruptObject;
-        }
-    } else |_| return error.CorruptObject;
-}
-
 fn loadFromFile(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
     const bytes = try objs.loadFromFileBytes(T, sha, a, io);
     errdefer a.free(bytes);
@@ -221,29 +267,6 @@ fn loadFromFile(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) L
         Tag => Tag.initOwned(sha, bytes) catch return error.CorruptObject,
         else => comptime unreachable,
     };
-}
-
-fn metaFromFile(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
-    var file = try objs.findFile(sha, io);
-    var r_b: [zlib.max_window_len]u8 = undefined;
-    var reader = file.reader(io, &r_b);
-    var z_b: [zlib.max_window_len]u8 = undefined;
-    var zl: std.compress.flate.Decompress = .init(&reader.interface, .zlib, &z_b);
-
-    if (zl.reader.takeSentinel(0)) |take| {
-        if (cutPrefix(u8, take, "blob ")) |str| {
-            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
-        } else if (cutPrefix(u8, take, "tree ")) |str| {
-            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
-        } else if (cutPrefix(u8, take, "commit ")) |str| {
-            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
-        } else if (cutPrefix(u8, take, "tag ")) |str| {
-            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
-        } else {
-            log.info("unknown object type \n{any}", .{take});
-            return error.CorruptObject;
-        }
-    } else |_| return error.CorruptObject;
 }
 
 fn loadFromPacks(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
@@ -288,29 +311,6 @@ fn loadFromPacks(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) 
             },
             else => comptime unreachable,
         }
-    }
-    return error.ObjectNotFound;
-}
-
-fn metaFromPacks(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
-    for (objs.packs) |*pack| {
-        const offset = try pack.contains(sha) orelse continue;
-        const fullsha = switch (sha.hash) {
-            .partial => |p| try pack.expandPrefix(p),
-            else => sha,
-        };
-        return pack.resolveOffset(fullsha, offset, objs, io) catch |err| return switch (err) {
-            error.Canceled => error.Canceled,
-            error.OutOfMemory => error.OutOfMemory,
-            error.ObjectNotFound => error.ObjectNotFound,
-            error.CorruptObject => error.CorruptObject,
-            error.StreamTooLong => error.StreamTooLong,
-            error.PackCorrupt => unreachable,
-            error.EndOfStream => unreachable,
-            error.ReadFailed => unreachable,
-            error.PackRef => unreachable,
-            error.Ambiguous => unreachable,
-        };
     }
     return error.ObjectNotFound;
 }
