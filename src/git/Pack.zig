@@ -51,15 +51,15 @@ const Idx = struct {
     }
 };
 
-pub const PackedObject = struct {
-    header: PackedObject.Header,
+pub const Packed = struct {
+    header: Packed.Header,
     data: []u8,
 
     const Header = struct {
         kind: Kind,
         size: usize,
 
-        pub fn take(r: *Reader) !PackedObject.Header {
+        pub fn take(r: *Reader) !Packed.Header {
             const first = try r.takeByte();
             const kind: Kind = @fromBackingInt(@intCast(((first >> 4) & 0b111)));
             var size: usize = first & 0b1111;
@@ -93,6 +93,7 @@ pub const PackedObject = struct {
 
 pub const Error = Reader.Error || error{
     Ambiguous,
+    Canceled,
     CorruptObject,
     ObjectNotFound,
     OutOfMemory,
@@ -301,6 +302,10 @@ pub const VarInt = enum(usize) {
     pub fn int(vi: VarInt) usize {
         return @backingInt(vi);
     }
+
+    pub fn format(vi: VarInt, w: *Writer) !void {
+        try w.print("VarInt({})", .{@backingInt(vi)});
+    }
 };
 
 pub const Instruction = packed struct(u8) {
@@ -374,6 +379,18 @@ pub const Instruction = packed struct(u8) {
             else => return e,
         };
 
+        if (offset + size > bytes.len) {
+            log.warn("offest {} size {}", .{ offset, size });
+            //log.err("bytes {s} bytes len {}", .{ bytes, bytes.len });
+            //log.err("bytes {any} bytes len {}", .{ bytes, bytes.len });
+            //log.err("reader {any}", .{r.buffer[0..r.end]});
+            //log.err("reader {s}", .{r.buffer[0..r.end]});
+            //log.err("writer {any}", .{w.buffer[0..w.end]});
+            //log.err("writer {s}", .{w.buffer[0..w.end]});
+
+            return error.CorruptObject;
+        }
+
         try w.writeAll(bytes[offset..][0..size]);
     }
 };
@@ -397,50 +414,47 @@ test Instruction {
     try std.testing.expectError(error.Invalid, e);
 }
 
-fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Allocator, io: Io) Error!Packed {
     log.debug("loadDeltaRef hit", .{});
     const sha = switch (p.format) {
         .sha1 => Sha.init(try reader.take(20)),
         .sha256 => Sha.init(try reader.take(32)),
     };
-
+    log.info("delta ref sha {f}", .{sha.text()});
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    log.info("delta ref one {}", .{(try VarInt.read(&zl.reader)).int()});
-    log.info("delta ref two {}", .{(try VarInt.read(&zl.reader)).int()});
+    log.info("loadDeltaRef base  {f}", .{try VarInt.read(&zl.reader)});
+    log.info("loadDeltaRef final {f}", .{try VarInt.read(&zl.reader)});
     var buffer: Writer.Allocating = .init(a);
 
-    const any = objs.loadObjectOrDelta(sha, io) catch return error.ObjectNotFound;
+    const meta = objs.metaObjectOrDelta(sha, io) catch return error.ObjectNotFound;
     var bytes: []u8 = &.{};
-    var kind: PackedObject.Kind = .invalid;
+    var kind: Packed.Kind = .invalid;
 
-    switch (any.src) {
-        .pack => |pk| {
-            bytes = (try pk.pack.loadData(pk.offset, objs, a, io)).data;
+    if (try p.contains(sha)) |offset| {
+        return p.loadData(offset, objs, a, io);
+    } else switch (meta.kind) {
+        .commit => {
+            bytes = objs.loadFromFileBytes(Commit, sha, a, io) catch unreachable;
+            kind = .commit;
         },
-        .file => {
-            switch (any.kind) {
-                .commit => {
-                    bytes = objs.loadFromFileBytes(Commit, sha, a, io) catch unreachable;
-                    kind = .commit;
-                },
-                .tree => {
-                    bytes = objs.loadFromFileBytes(Tree, sha, a, io) catch unreachable;
-                    kind = .tree;
-                },
-                .blob => {
-                    bytes = objs.loadFromFileBytes(Blob, sha, a, io) catch unreachable;
-                    kind = .blob;
-                },
-                .tag => {
-                    bytes = objs.loadFromFileBytes(Tag, sha, a, io) catch unreachable;
-                    kind = .tag;
-                },
-            }
+        .tree => {
+            bytes = objs.loadFromFileBytes(Tree, sha, a, io) catch unreachable;
+            kind = .tree;
+        },
+        .blob => {
+            bytes = objs.loadFromFileBytes(Blob, sha, a, io) catch unreachable;
+            kind = .blob;
+        },
+        .tag => {
+            bytes = objs.loadFromFileBytes(Tag, sha, a, io) catch unreachable;
+            kind = .tag;
         },
     }
+
     defer a.free(bytes);
+    log.info("delta ref bytes {}", .{bytes.len});
 
     while (true) {
         Instruction.takeDecode(&zl.reader, &buffer.writer, bytes) catch break;
@@ -451,18 +465,25 @@ fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Alloca
     };
 }
 
-fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+fn loadDeltaOffset(
+    pack: *const Pack,
+    reader: *Reader,
+    offset: usize,
+    objs: *const Objects,
+    a: Allocator,
+    io: Io,
+) Error!Packed {
     // fd pos is offset + 2-ish because of the header read
     const srclen = try VarInt.read(reader);
 
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    _ = try VarInt.read(&zl.reader);
-    _ = try VarInt.read(&zl.reader);
+    log.debug("loadDeltaOffset base {f}", .{try VarInt.read(&zl.reader)});
+    log.debug("loadDeltaOffset final {f}", .{try VarInt.read(&zl.reader)});
 
-    const baseobj_offset = offset - srclen.int();
-    const baseobj = try pack.loadData(baseobj_offset, objs, a, io);
+    const new_offset = offset - srclen.int();
+    const baseobj = try pack.loadData(new_offset, objs, a, io);
     defer a.free(baseobj.data);
 
     var buffer: Writer.Allocating = .init(a);
@@ -476,9 +497,9 @@ fn loadDeltaOffset(pack: Pack, reader: *Reader, offset: usize, objs: *const Obje
     };
 }
 
-pub fn loadData(p: *const Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!PackedObject {
+pub fn loadData(p: *const Pack, offset: usize, objs: *const Objects, a: Allocator, io: Io) Error!Packed {
     var reader = p.offsetReader(offset);
-    const h: PackedObject.Header = try .take(&reader);
+    const h: Packed.Header = try .take(&reader);
 
     return .{
         .header = h,
@@ -494,36 +515,40 @@ pub fn loadData(p: *const Pack, offset: usize, objs: *const Objects, a: Allocato
     };
 }
 
-fn resolveDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, io: Io) Error!Objects.Any.Kind {
+fn resolveDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, io: Io) Error!Objects.Meta {
     log.debug("resolveDeltaRef hit", .{});
     const sha = switch (p.format) {
         .sha1 => Sha.init(try reader.take(20)),
         .sha256 => Sha.init(try reader.take(32)),
     };
-    const any = objs.load(sha, io) catch return error.ObjectNotFound;
-    return any.kind;
+    return objs.meta(sha, io) catch |e| switch (e) {
+        error.Ambiguous => unreachable,
+        error.Io => unreachable,
+        error.Canceled => return error.Canceled,
+        error.CorruptObject => return error.CorruptObject,
+        error.ObjectNotFound => return error.ObjectNotFound,
+        error.ShaNotFound => return error.ObjectNotFound,
+        error.OutOfMemory => return error.OutOfMemory,
+        error.StreamTooLong => return error.StreamTooLong,
+        error.WrongType => return error.CorruptObject,
+    };
 }
 
-pub fn resolveOffset(p: *const Pack, sha: Sha, offset: usize, objs: *const Objects, io: Io) Error!Objects.Any {
+pub fn resolveOffset(p: *const Pack, sha: Sha, offset: usize, objs: *const Objects, io: Io) Error!Objects.Meta {
     if (sha.eql(.empty)) @panic("unreachable");
     var reader = p.offsetReader(offset);
-    const header: PackedObject.Header = try .take(&reader);
+    const header: Packed.Header = try .take(&reader);
 
     return switch (header.kind) {
-        .blob => .blob(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-        .tree => .tree(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-        .commit => .commit(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-        .tag => .tag(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
+        .commit => return .meta(sha, .commit, header.size),
+        .tree => return .meta(sha, .tree, header.size),
+        .blob => return .meta(sha, .tree, header.size),
+        .tag => return .meta(sha, .tree, header.size),
         .ofs_delta => {
             const newoffset = try VarInt.read(&reader);
             return try p.resolveOffset(sha, offset - newoffset.int(), objs, io);
         },
-        .ref_delta => switch (try p.resolveDeltaRef(&reader, objs, io)) {
-            .blob => .blob(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-            .tree => .tree(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-            .commit => .commit(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-            .tag => .tag(sha, .{ .pack = .{ .pack = p, .offset = offset } }, header.size),
-        },
+        .ref_delta => return try p.resolveDeltaRef(&reader, objs, io),
         .invalid => return error.CorruptObject,
     };
 }

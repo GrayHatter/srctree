@@ -17,7 +17,7 @@ pub fn init(sha: Sha, blob: []u8) Tree {
 }
 
 pub fn loadSha(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    return try repo.objects.loadNow(Tree, sha, a, io);
+    return try repo.objects.load(Tree, sha, a, io);
 }
 
 pub fn checkout(t: Tree, dir: Io.Dir, repo: *const Repo, a: Allocator, io: Io) !void {
@@ -105,7 +105,7 @@ pub fn descend(from: *const Tree, path: []const u8, repo: *const Repo, a: Alloca
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        if (repo.objects.loadNow(Tree, next.sha, a, io)) |new| {
+        if (repo.objects.load(Tree, next.sha, a, io)) |new| {
             errdefer new.raze(a);
 
             if (path_itr.next()) |_| {
@@ -143,9 +143,9 @@ pub fn descendBlob(from: *const Tree, path: []const u8, repo: *const Repo, a: Al
     while (itr.next()) |next| {
         if (!eql(u8, next.name, first.name)) continue;
 
-        const new_tree = repo.objects.loadNow(Tree, next.sha, a, io) catch |e| switch (e) {
+        const new_tree = repo.objects.load(Tree, next.sha, a, io) catch |e| switch (e) {
             error.WrongType => {
-                var bl = repo.objects.loadNow(Blob, next.sha, a, io) catch unreachable; // TODO
+                var bl = repo.objects.load(Blob, next.sha, a, io) catch unreachable; // TODO
                 bl.name = path_itr.path[path_itr.start_index..];
                 return bl;
             },

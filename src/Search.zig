@@ -488,7 +488,7 @@ const Exclude = struct {
         var itr = tree.iterate();
         while (itr.next()) |obj| {
             if (eql(u8, obj.name, ".gitattributes")) {
-                const b = git_repo.objects.loadNow(git.Blob, obj.sha, a, io) catch |err| switch (err) {
+                const b = git_repo.objects.load(git.Blob, obj.sha, a, io) catch |err| switch (err) {
                     error.WrongType => break,
                     else => return error.ServerFault,
                 };
@@ -933,7 +933,7 @@ fn searchTree(
             continue;
         }
         search.quota -|= 1;
-        var any = repo.git.objects.load(obj.sha, io) catch |err| switch (err) {
+        var meta = repo.git.objects.meta(obj.sha, io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.ShaNotFound,
             error.ObjectNotFound,
@@ -945,7 +945,7 @@ fn searchTree(
             error.Ambiguous => unreachable, // corrupted repo?
             else => unreachable,
         };
-        switch (any.kind) {
+        switch (meta.kind) {
             .tree => for (search.rules.items) |r| {
                 search.meta.checked +|= 1;
                 search.quota -|= 1;
@@ -957,7 +957,7 @@ fn searchTree(
                             .file = .{
                                 .repo_name = repo.name.?,
                                 .path = path,
-                                .sha = any.sha.text(),
+                                .sha = meta.sha.text(),
                                 .hit_idx = 0,
                                 .line = 0,
                                 .line_count = 0,
@@ -968,7 +968,7 @@ fn searchTree(
                     .is, .kind, .repo, .target, .sort => {},
                 }
             } else {
-                const t = repo.git.objects.loadNow(git.Tree, obj.sha, search.alloc, io) catch continue;
+                const t = repo.git.objects.load(git.Tree, obj.sha, search.alloc, io) catch continue;
                 defer t.raze(search.alloc);
                 search.searchTree(&t, repo, path, io) catch |err| {
                     log.err("search error {}", .{err});
@@ -989,7 +989,7 @@ fn searchTree(
                                 .file = .{
                                     .repo_name = repo.name.?,
                                     .path = path[0 .. path.len - 1],
-                                    .sha = any.sha.text(),
+                                    .sha = meta.sha.text(),
                                     .hit_idx = 0,
                                     .line = 0,
                                     .line_count = 0,
@@ -1000,7 +1000,7 @@ fn searchTree(
                         .is, .kind, .repo, .target, .sort => {},
                     }
                 } else {
-                    const b = repo.git.objects.loadNow(git.Blob, obj.sha, search.alloc, io) catch continue;
+                    const b = repo.git.objects.load(git.Blob, obj.sha, search.alloc, io) catch continue;
                     try search.searchInBlob(repo, path[0 .. path.len - 1], &b);
                 }
             },

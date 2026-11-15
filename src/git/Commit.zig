@@ -101,7 +101,7 @@ pub fn iterate(cmt: Commit, repo: *const Repo) Commiterator {
 pub fn toParent(self: Commit, idx: u8, repo: *const Repo, a: Allocator, io: Io) !Commit {
     if (idx >= self.parent.len) return error.NoParent;
     if (self.parent[idx]) |parent| {
-        return try repo.objects.loadNow(Commit, parent, a, io);
+        return try repo.objects.load(Commit, parent, a, io);
     }
     return error.NoParent;
 }
@@ -115,12 +115,12 @@ pub const LoadTreeError = error{
 } || Objects.LoadError;
 
 pub fn loadTree(commit: Commit, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
-    return try repo.objects.loadNow(Tree, commit.tree, a, io);
+    return try repo.objects.load(Tree, commit.tree, a, io);
 }
 
 pub fn loadTreeDescend(commit: Commit, baseN: ?[]const u8, repo: *const Repo, a: Allocator, io: Io) LoadTreeError!Tree {
     const base = baseN orelse return commit.loadTree(repo, a, io);
-    if (repo.objects.loadNow(Tree, commit.tree, a, io)) |tree| {
+    if (repo.objects.load(Tree, commit.tree, a, io)) |tree| {
         if (tree.descend(base, repo, a, io)) |des| {
             defer tree.raze(a);
             return des;

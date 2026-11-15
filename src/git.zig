@@ -7,7 +7,6 @@ pub const Branch = @import("git/Branch.zig");
 pub const ChangeSet = @import("git/changeset.zig");
 pub const Commit = @import("git/Commit.zig");
 pub const Objects = @import("git/Objects.zig");
-pub const Object = Objects.Any;
 pub const Pack = @import("git/Pack.zig");
 pub const Remote = @import("git/Remote.zig");
 pub const Repo = @import("git/Repo.zig");
@@ -25,9 +24,9 @@ pub const Ref = union(enum) {
 
     sha: Sha,
 
-    pub fn loadObject(r: Ref, repo: *const Repo, a: Allocator, io: Io) !Object {
+    pub fn loadObject(r: Ref, repo: *const Repo, a: Allocator, io: Io) !Objects.Meta {
         const sha: Sha = try r.resolve(repo);
-        return repo.objects.load(sha, a, io);
+        return repo.objects.meta(sha, a, io);
     }
 
     pub fn resolve(r: Ref, repo: *const Repo) !Sha {
@@ -136,7 +135,7 @@ test {
     _ = &Branch;
     _ = &ChangeSet;
     _ = &Commit;
-    _ = &Object;
+    _ = &Objects;
     _ = &Pack;
     _ = &Remote;
     _ = &Repo;

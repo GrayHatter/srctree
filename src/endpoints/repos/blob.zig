@@ -24,7 +24,7 @@ pub fn treeBlob(f: *Frame) Router.Error!void {
 
     if (rd.verb != null and rd.ref != null and isHash(rd.ref.?)) {
         const sha: Git.Sha = .init(rd.ref.?);
-        if (repo.objects.loadNow(Git.Commit, sha, f.alloc, f.io)) |c| {
+        if (repo.objects.load(Git.Commit, sha, f.alloc, f.io)) |c| {
             return treeOrBlobAtRef(f, rd, &repo, c);
         } else |_| return error.InvalidURI;
     }

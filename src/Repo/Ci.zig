@@ -47,7 +47,7 @@ pub fn status(ci: *Ci, a: Allocator, io: Io) !bool {
 
     while (itr.next()) |next| {
         if (eql(u8, next.name, "build.zig.zon")) {
-            const blob = try repo.git.objects.loadNow(git.Blob, next.sha, a, io);
+            const blob = try repo.git.objects.load(git.Blob, next.sha, a, io);
             if (find(u8, blob.data.blob, ".srctree =")) |_| {
                 defer blob.raze(a);
                 ci.conf_bytes = try a.dupeSentinel(u8, blob.data.blob, 0);

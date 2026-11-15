@@ -173,7 +173,7 @@ pub fn load(repo: *const Repo, T: type, sha: Sha, a: Allocator, io: Io) LoadErro
     if (sha.hash == .partial)
         return repo.loadPartial(T, sha, a, io);
 
-    return try repo.objects.loadNow(T, sha, a, io);
+    return try repo.objects.load(T, sha, a, io);
 }
 
 fn addRemote(repo: *Repo, ref_name: []const u8, sha: Sha, a: Allocator) !void {
@@ -341,7 +341,7 @@ pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
         .sha => |s| return repo.load(Commit, s, a, io),
         .ref => |r| {
             const head_ref = try repo.ref(r);
-            return try repo.objects.loadNow(Commit, head_ref, a, io);
+            return try repo.objects.load(Commit, head_ref, a, io);
         },
         else => unreachable,
     }

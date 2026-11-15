@@ -32,11 +32,11 @@ pub fn init(sha: Sha, mode: Git.Mode, name: []const u8, data: ?[]u8) Blob {
 }
 
 pub fn load(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Blob {
-    return try repo.objects.loadNow(Blob, sha, a, io);
+    return try repo.objects.load(Blob, sha, a, io);
 }
 
 pub fn toTree(b: Blob, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    return try repo.objects.loadNow(Tree, b.sha, a, io);
+    return try repo.objects.load(Tree, b.sha, a, io);
 }
 
 pub fn raze(self: Blob, a: Allocator) void {

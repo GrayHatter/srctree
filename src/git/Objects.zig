@@ -3,74 +3,23 @@ packs: []Pack,
 
 const Objects = @This();
 
-pub const Any = struct {
+pub const Kind = enum {
+    commit,
+    tree,
+    blob,
+    tag,
+};
+
+pub const Meta = struct {
     sha: Sha,
     kind: Kind,
-    src: Source,
     size: usize,
 
-    pub const Source = union(enum) {
-        file: Io.File,
-        pack: struct { pack: *const Pack, offset: usize },
-    };
-
-    pub const Kind = enum {
-        blob,
-        tree,
-        commit,
-        tag,
-    };
-
-    pub fn blob(sha: Sha, src: Source, size: usize) Any {
-        return .{ .sha = sha, .kind = .blob, .src = src, .size = size };
-    }
-
-    pub fn tree(sha: Sha, src: Source, size: usize) Any {
-        return .{ .sha = sha, .kind = .tree, .src = src, .size = size };
-    }
-
-    pub fn commit(sha: Sha, src: Source, size: usize) Any {
-        return .{ .sha = sha, .kind = .commit, .src = src, .size = size };
-    }
-
-    pub fn tag(sha: Sha, src: Source, size: usize) Any {
-        return .{ .sha = sha, .kind = .tag, .src = src, .size = size };
-    }
-
-    pub fn loadFile(any: Any, T: type, objs: *const Objects, a: Allocator, io: Io) LoadError!T {
-        std.debug.assert(any.src == .file);
-
-        const data: []u8 = objs.loadFromFileBytes(T, any.sha, a, io);
-        errdefer a.free(data);
-
-        return switch (T) {
-            Blob => .init(any.sha, .file, data, data),
-            Tree => .init(any.sha, data),
-            Commit => Commit.initOwned(any.sha, data) catch return error.CorruptObject,
-            Tag => Tag.initOwned(any.sha, data) catch return error.CorruptObject,
-
-            else => comptime unreachable,
-        };
-    }
-
-    pub fn loadPack(any: Any, T: type, objs: *const Objects, a: Allocator, io: Io) LoadError!T {
-        std.debug.assert(any.src == .pack);
-        const p: *const Pack = any.src.pack.pack;
-        const loaded = p.loadData(any.src.pack.offset, objs, a, io) catch return error.CorruptObject;
-        const data = loaded.data;
-        return switch (T) {
-            Blob => .init(any.sha, .file, data, data),
-            Tree => .init(any.sha, data),
-            Commit => Commit.initOwned(any.sha, data) catch return error.CorruptObject,
-            Tag => Tag.initOwned(any.sha, data) catch return error.CorruptObject,
-            else => comptime unreachable,
-        };
-    }
-
-    pub fn load(any: Any, T: type, objs: *const Objects, a: Allocator, io: Io) LoadError!T {
-        return switch (any.src) {
-            .file => any.loadFile(T, a, io),
-            .pack => any.loadPack(T, objs, a, io),
+    pub fn meta(sha: Sha, k: Kind, size: usize) Meta {
+        return .{
+            .sha = sha,
+            .kind = k,
+            .size = size,
         };
     }
 };
@@ -98,11 +47,10 @@ pub fn initPacks(objs: *Objects, a: Allocator, io: Io) !void {
     objs.packs = try Pack.initAllFromDir(pack_dir, a, io);
 }
 
-pub fn loadNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
-    log.debug("loadNow {f}", .{sha.text()});
+pub fn load(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
     log.debug("load {f}", .{sha.text()});
-    return objs.loadFromPacksNow(T, sha, a, io) catch |e| switch (e) {
-        error.ObjectNotFound, error.ShaNotFound, error.Io => try objs.loadFromFileNow(T, sha, a, io),
+    return objs.loadFromPacks(T, sha, a, io) catch |e| switch (e) {
+        error.ObjectNotFound, error.ShaNotFound, error.Io => try objs.loadFromFile(T, sha, a, io),
         error.Ambiguous => return error.Ambiguous,
         error.Canceled => return error.Canceled,
         error.CorruptObject => return error.CorruptObject,
@@ -110,19 +58,12 @@ pub fn loadNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) Lo
         error.StreamTooLong => return error.StreamTooLong,
         error.WrongType => return error.WrongType,
     };
-    //const any = try objs.load(sha, io);
-    //return switch (any.kind) {
-    //    .blob => .{ .blob = try any.load(Blob, objs, a, io) },
-    //    .tree => .{ .tree = try any.load(Tree, objs, a, io) },
-    //    .commit => .{ .commit = try any.load(Commit, objs, a, io) },
-    //    .tag => .{ .tag = try any.load(Tag, objs, a, io) },
-    //};
 }
 
-pub fn load(objs: *const Objects, sha: Sha, io: Io) !Any {
+pub fn meta(objs: *const Objects, sha: Sha, io: Io) !Meta {
     log.debug("load {f}", .{sha.text()});
-    return objs.loadFromPacks(sha, io) catch |e| switch (e) {
-        error.ObjectNotFound, error.ShaNotFound, error.Io => try objs.loadFromFile(sha, io),
+    return objs.metaFromPacks(sha, io) catch |e| switch (e) {
+        error.ObjectNotFound, error.ShaNotFound, error.Io => try objs.metaFromFile(sha, io),
         error.Ambiguous => return error.Ambiguous,
         error.Canceled => return error.Canceled,
         error.CorruptObject => return error.CorruptObject,
@@ -140,9 +81,9 @@ pub fn raze(objs: Objects, a: Allocator, io: Io) void {
     a.free(objs.packs);
 }
 
-pub fn loadObjectOrDeltaNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) !T {
+pub fn loadObjectOrDelta(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) !T {
     log.debug("loadOrDeltaNow {f}", .{sha.text()});
-    for (objs.packs) |pack| if (try pack.contains(sha)) |offset| {
+    for (objs.packs) |*pack| if (try pack.contains(sha)) |offset| {
         return .{ .pack = try pack.loadData(offset, objs, a, io) };
     };
 
@@ -151,21 +92,21 @@ pub fn loadObjectOrDeltaNow(objs: *const Objects, T: type, sha: Sha, a: Allocato
     } else |e| return e;
 }
 
-pub fn loadObjectOrDelta(objs: *const Objects, sha: Sha, io: Io) !Any {
+pub fn metaObjectOrDelta(objs: *const Objects, sha: Sha, io: Io) !Meta {
     log.debug("loadOrDelta {f}", .{sha.text()});
     for (objs.packs) |*pack| {
         if (try pack.contains(sha)) |offset| {
             return pack.resolveOffset(sha, offset, objs, io);
         }
     }
-    return try objs.loadFromFile(sha, io);
+    return try objs.metaFromFile(sha, io);
 }
 
 pub fn resolveSha(objs: *const Objects, sha: Sha, io: Io) error{ ShaNotFound, TooShort, Io }!Sha {
     if (sha.hash != .partial) return sha;
     if (sha.hash.partial.len < 6) return error.TooShort; // not supported
 
-    for (objs.packs) |pack| if (pack.expandPrefix(sha.hash.partial)) |expanded| {
+    for (objs.packs) |*pack| if (pack.expandPrefix(sha.hash.partial)) |expanded| {
         return expanded;
     } else |err| switch (err) {
         error.ShaNotFound => continue,
@@ -256,7 +197,7 @@ pub fn loadFromFileBytes(objs: *const Objects, T: type, sha: Sha, a: Allocator, 
             return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
         } else if (startsWith(u8, take, "tree ")) {
             if (T != Tree) return error.WrongType;
-            return zl.reader.allocRemaining(a, .limited(0x2000)) catch unreachable;
+            return zl.reader.allocRemaining(a, .limited(0x20000)) catch unreachable;
         } else if (startsWith(u8, take, "commit ")) {
             if (T != Commit) return error.WrongType;
             return zl.reader.allocRemaining(a, .limited(0xffffff)) catch unreachable;
@@ -270,7 +211,7 @@ pub fn loadFromFileBytes(objs: *const Objects, T: type, sha: Sha, a: Allocator, 
     } else |_| return error.CorruptObject;
 }
 
-fn loadFromFileNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
+fn loadFromFile(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
     const bytes = try objs.loadFromFileBytes(T, sha, a, io);
     errdefer a.free(bytes);
     return switch (T) {
@@ -282,23 +223,22 @@ fn loadFromFileNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io
     };
 }
 
-fn loadFromFile(objs: *const Objects, sha: Sha, io: Io) LoadError!Any {
+fn metaFromFile(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
     var file = try objs.findFile(sha, io);
-
-    var r_b: [2048]u8 = undefined;
+    var r_b: [zlib.max_window_len]u8 = undefined;
     var reader = file.reader(io, &r_b);
-    var z_b: [zlib.max_window_len * 2]u8 = undefined;
+    var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: std.compress.flate.Decompress = .init(&reader.interface, .zlib, &z_b);
 
     if (zl.reader.takeSentinel(0)) |take| {
         if (cutPrefix(u8, take, "blob ")) |str| {
-            return .blob(sha, .{ .file = file }, parseInt(usize, str, 10) catch return error.CorruptObject);
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
         } else if (cutPrefix(u8, take, "tree ")) |str| {
-            return .tree(sha, .{ .file = file }, parseInt(usize, str, 10) catch return error.CorruptObject);
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
         } else if (cutPrefix(u8, take, "commit ")) |str| {
-            return .commit(sha, .{ .file = file }, parseInt(usize, str, 10) catch return error.CorruptObject);
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
         } else if (cutPrefix(u8, take, "tag ")) |str| {
-            return .tag(sha, .{ .file = file }, parseInt(usize, str, 10) catch return error.CorruptObject);
+            return .meta(sha, .blob, parseInt(usize, str, 10) catch return error.CorruptObject);
         } else {
             log.info("unknown object type \n{any}", .{take});
             return error.CorruptObject;
@@ -306,7 +246,7 @@ fn loadFromFile(objs: *const Objects, sha: Sha, io: Io) LoadError!Any {
     } else |_| return error.CorruptObject;
 }
 
-fn loadFromPacksNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
+fn loadFromPacks(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: Io) LoadError!T {
     for (objs.packs) |*pack| {
         const offset = try pack.contains(sha) orelse continue;
         const fullsha = switch (sha.hash) {
@@ -315,6 +255,7 @@ fn loadFromPacksNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: I
         };
         const packed_data = pack.loadData(offset, objs, a, io) catch |err| return switch (err) {
             //else => unreachable,
+            error.Canceled => error.Canceled,
             error.OutOfMemory => error.OutOfMemory,
             error.ObjectNotFound => error.ObjectNotFound,
             error.CorruptObject => error.CorruptObject,
@@ -351,7 +292,7 @@ fn loadFromPacksNow(objs: *const Objects, T: type, sha: Sha, a: Allocator, io: I
     return error.ObjectNotFound;
 }
 
-fn loadFromPacks(objs: *const Objects, sha: Sha, io: Io) LoadError!Any {
+fn metaFromPacks(objs: *const Objects, sha: Sha, io: Io) LoadError!Meta {
     for (objs.packs) |*pack| {
         const offset = try pack.contains(sha) orelse continue;
         const fullsha = switch (sha.hash) {
@@ -359,7 +300,7 @@ fn loadFromPacks(objs: *const Objects, sha: Sha, io: Io) LoadError!Any {
             else => sha,
         };
         return pack.resolveOffset(fullsha, offset, objs, io) catch |err| return switch (err) {
-            //else => unreachable,
+            error.Canceled => error.Canceled,
             error.OutOfMemory => error.OutOfMemory,
             error.ObjectNotFound => error.ObjectNotFound,
             error.CorruptObject => error.CorruptObject,
@@ -385,7 +326,7 @@ test "read pack" {
 
     var lol: []u8 = "";
 
-    for (objs.packs, 0..) |pack, pi| {
+    for (objs.packs, 0..) |*pack, pi| {
         for (0..@byteSwap(pack.idx.header.fanout[255])) |oi| {
             const hexy = pack.objnames[oi * 20 .. oi * 20 + 20];
             if (hexy[0] != 0xd2) continue;
@@ -396,7 +337,7 @@ test "read pack" {
             }
         }
     }
-    const obj = try objs.loadNow(Commit, Sha.init(lol), a, io);
+    const obj = try objs.load(Commit, Sha.init(lol), a, io);
     defer a.free(obj.bytes);
     if (false) std.debug.print("{}\n", .{obj});
 }

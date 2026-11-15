@@ -15,9 +15,9 @@ pub fn list(f: *Frame) Router.Error!void {
                 const name = try f.alloc.dupe(u8, tag_name);
                 errdefer f.alloc.free(name);
                 const sha: Git.Sha = .init(t);
-                const tag: Git.Tag = repo.objects.loadNow(Git.Tag, sha, f.alloc, f.io) catch |err| switch (err) {
+                const tag: Git.Tag = repo.objects.load(Git.Tag, sha, f.alloc, f.io) catch |err| switch (err) {
                     error.WrongType => Git.Tag.fromCommit(
-                        repo.objects.loadNow(Git.Commit, sha, f.alloc, f.io) catch return error.ServerFault,
+                        repo.objects.load(Git.Commit, sha, f.alloc, f.io) catch return error.ServerFault,
                         name,
                     ) catch continue,
                     else => {
