@@ -4,6 +4,7 @@ pub const verse_name = .root;
 pub const verse_routes = [_]Match{
     robots_txt,
     GET("debug", debug),
+    GET("4zz", debug4zz),
     ROUTE("user", commitFlex),
     STATIC("static"),
 };
@@ -25,15 +26,54 @@ pub const endpoints = verse.Endpoints(.{
 
 const E404Page = template.Page("4XX.html");
 
-fn notFound(vrs: *Frame) Router.Error!void {
-    vrs.status = .not_found;
+fn notFound(f: *Frame) Router.Error!void {
+    f.status = .not_found;
     var page = E404Page.init(true);
-    vrs.sendPage(&page) catch unreachable;
+    f.sendPage(&page) catch unreachable;
+}
+
+var ip_addr: ?[]const u8 = null;
+
+fn debug4zz(f: *Frame) Router.Error!void {
+    if (ip_addr != null) {
+        const html =
+            \\<!DOCTYPE html>
+            \\<html>
+            \\  <head>
+            \\    <title>Verse Bounce</title>
+            \\    <meta http-equiv="Refresh" content="0;url=/" />
+            \\    <link href="/static/main.css" rel="stylesheet">
+            \\  </head>
+            \\  <body>
+            \\  </body>
+            \\</html>
+            \\
+        ;
+        return try f.sendHTML(.see_other, html);
+    }
+    ip_addr = &.{};
+
+    const html =
+        \\<!DOCTYPE html>
+        \\<html>
+        \\  <head>
+        \\    <title>Verse Bounce</title>
+        \\    <meta http-equiv="Refresh" content=0 />
+        \\    <link href="/static/main.css" rel="stylesheet">
+        \\  </head>
+        \\  <body>
+        \\  </body>
+        \\</html>
+        \\
+    ;
+    try f.sendHTML(.bad_request, html);
 }
 
 fn debug(_: *Frame) Router.Error!void {
-    const builtin = @import("builtin");
-    if (!builtin.is_test) return error.ServerFault;
+    if (@import("builtin").is_test)
+        return;
+
+    return error.ServerFault;
 }
 
 fn dropRequest(f: *Frame, comptime reason: []const u8) BuildFn {
