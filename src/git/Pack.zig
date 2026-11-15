@@ -380,14 +380,13 @@ pub const Instruction = packed struct(u8) {
         };
 
         if (offset + size > bytes.len) {
-            log.warn("offest {} size {}", .{ offset, size });
+            log.info("offset {} size {} is larger than bytes.len {}", .{ offset, size, bytes.len });
             //log.err("bytes {s} bytes len {}", .{ bytes, bytes.len });
             //log.err("bytes {any} bytes len {}", .{ bytes, bytes.len });
             //log.err("reader {any}", .{r.buffer[0..r.end]});
             //log.err("reader {s}", .{r.buffer[0..r.end]});
             //log.err("writer {any}", .{w.buffer[0..w.end]});
             //log.err("writer {s}", .{w.buffer[0..w.end]});
-
             return error.CorruptObject;
         }
 
@@ -415,17 +414,16 @@ test Instruction {
 }
 
 fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Allocator, io: Io) Error!Packed {
-    log.debug("loadDeltaRef hit", .{});
     const sha = switch (p.format) {
         .sha1 => Sha.init(try reader.take(20)),
         .sha256 => Sha.init(try reader.take(32)),
     };
-    log.info("delta ref sha {f}", .{sha.text()});
+    log.debug("delta ref sha {f}", .{sha.text()});
     var z_b: [zlib.max_window_len]u8 = undefined;
     var zl: Decompress = .init(reader, .zlib, &z_b);
     // We don't actually need these when zlib works :)
-    log.info("loadDeltaRef base  {f}", .{try VarInt.read(&zl.reader)});
-    log.info("loadDeltaRef final {f}", .{try VarInt.read(&zl.reader)});
+    log.debug("loadDeltaRef base  {f}", .{try VarInt.read(&zl.reader)});
+    log.debug("loadDeltaRef final {f}", .{try VarInt.read(&zl.reader)});
     var buffer: Writer.Allocating = .init(a);
 
     const meta = objs.metaObjectOrDelta(sha, io) catch return error.ObjectNotFound;
@@ -454,7 +452,7 @@ fn loadDeltaRef(p: *const Pack, reader: *Reader, objs: *const Objects, a: Alloca
     }
 
     defer a.free(bytes);
-    log.info("delta ref bytes {}", .{bytes.len});
+    log.debug("delta ref bytes {}", .{bytes.len});
 
     while (true) {
         Instruction.takeDecode(&zl.reader, &buffer.writer, bytes) catch break;
