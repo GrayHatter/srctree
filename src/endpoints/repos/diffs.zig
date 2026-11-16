@@ -154,7 +154,7 @@ fn updatePatch(f: *Frame) Error!void {
     if (true) return error.ServerFault; // TODO FIXME
     var diff: Diff = Diff.new(&delta, author, udata.patch, f.alloc, f.io) catch |err| {
         std.debug.print("unable to create new diff {}\n", .{err});
-        unreachable;
+        return error.ServerFault;
     };
     diff.state = .curl;
     diff.commit(f.io) catch {};
@@ -172,7 +172,7 @@ fn createDiffCore(rd: RouteData, req: DiffCreateReq, user: []const u8, a: Alloca
                 .{ uri, req.title, req.desc, "unimplemented" },
             );
             var delta = Delta.new(rd.name, req.title, req.desc, user, io) catch return error.ServerError;
-            delta.commit(io) catch unreachable;
+            delta.commit(io) catch return error.ServerFault;
 
             const diff: Diff = Diff.new(&delta, user, .patch(data.blob), a, io) catch |err| {
                 std.debug.print("unable to create new diff {}\n", .{err});
@@ -190,7 +190,7 @@ fn createDiffCore(rd: RouteData, req: DiffCreateReq, user: []const u8, a: Alloca
         try delta.commit(io);
         var diff: Diff = Diff.new(&delta, user, .empty, a, io) catch |err| {
             std.debug.print("unable to create new diff {}\n", .{err});
-            unreachable;
+            return error.ServerFault;
         };
         diff.state = .pending_curl;
         try diff.commit(io);
@@ -215,7 +215,7 @@ fn createDiff(f: *Frame) Error!void {
 
         var buf: [2048]u8 = undefined;
         const loc = try bufPrint(&buf, "/repo/{s}/diff/{x}", .{ rd.name, idx });
-        return f.redirect(loc, .see_other) catch unreachable;
+        return try f.redirect(loc, .see_other);
     }
 
     return try new(f);
@@ -262,7 +262,6 @@ fn newComment(f: *Frame) Error!void {
     const rd = RouteData.init(f) orelse return error.ServerFault;
     const post = f.request.data.post orelse return error.DataMissing;
     const valid = post.validate(delta_shared.AddCommentReq) catch return error.DataInvalid;
-    //if (valid.comment.len < 2) return f.redirect(loc, .see_other) catch unreachable;
 
     const did: usize = std.fmt.parseInt(usize, valid.did, 16) catch return error.DataInvalid;
 
@@ -388,13 +387,13 @@ fn getCodeAt(data: []const u8, target: u32, length: u32, right_only: bool) !?[]c
 fn parseBlockHeader(string: []const u8) !ParsedHeader {
     const end = find(u8, string[3..], " @@") orelse return error.InvalidBlockHeader;
     const offsets = string[3 .. end + 3];
-    const mid = find(u8, offsets, " ") orelse unreachable;
+    const mid = find(u8, offsets, " ") orelse return error.InvalidBlockHeader;
     const left = offsets[1..mid];
     const right = offsets[mid + 2 ..];
-    const left_mid = find(u8, left, ",") orelse unreachable;
+    const left_mid = find(u8, left, ",") orelse return error.InvalidBlockHeader;
     const l_low = try parseInt(u32, left[0..left_mid], 10);
     const l_high = try parseInt(u32, left[left_mid + 1 ..], 10);
-    const right_mid = find(u8, right, ",") orelse unreachable;
+    const right_mid = find(u8, right, ",") orelse return error.InvalidBlockHeader;
     const r_low = try parseInt(u32, right[0..right_mid], 10);
     const r_high = try parseInt(u32, right[right_mid + 1 ..], 10);
     return .{
@@ -687,7 +686,7 @@ pub fn translateComment(
 ) !bool {
     var found_ref = false;
     var itr = splitScalar(u8, comment, '\n');
-    while (itr.next()) |line_| : (writer.writeAll("<br>\n") catch unreachable) {
+    while (itr.next()) |line_| : (try writer.writeAll("<br>\n")) {
         const line = std.mem.trim(u8, line_, "\r ");
         for (diffs) |*diff| {
             const filename = diff.filename_b orelse diff.filename_a orelse continue;
@@ -758,7 +757,7 @@ fn view(f: *Frame) Error!void {
         .issue => {
             var buf: [100]u8 = undefined;
             const loc = try bufPrint(&buf, "/repo/{s}/issues/{x}", .{ rd.name, delta.index });
-            return f.redirect(loc, .see_other) catch unreachable;
+            return try f.redirect(loc, .see_other);
         },
         else => {
             log.err("can't redirect attach {s}\n", .{@tagName(delta.attach)});
@@ -766,15 +765,14 @@ fn view(f: *Frame) Error!void {
         },
     }
     // TODO remove delta_id from call
-    return viewDiffRevision(f, &delta, revision, delta_id) catch unreachable; // TODO FIXME
-
+    return try viewDiffRevision(f, &delta, revision, delta_id);
 }
 
 fn viewDiffRevision(f: *Frame, delta: *Delta, rev: ?u64, delta_index: []const u8) Error!void {
     // TODO remove delta_index
     const rd = RouteData.init(f) orelse return error.ServerFault;
 
-    if (updatePatchView(f)) |_| return f.redirect(f.uri.path, .see_other) catch unreachable;
+    if (updatePatchView(f)) |_| return try f.redirect(f.uri.path, .see_other);
     const patch_view_mode = getAndUpdatePatchView(f) catch .inlined;
 
     const vis: Repo.Visibility.Select = if (f.user) |_| .all else .public_only;
