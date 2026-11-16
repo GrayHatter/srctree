@@ -25,7 +25,7 @@ fn status(f: *Frame) Error!void {
     const head = repo.git.HEAD(f.alloc, f.io) catch unreachable;
     _ = repo.ci.status(f.alloc, f.io) catch unreachable;
     _ = repo.ci.prepare(f.io) catch unreachable;
-    var results = repo.ci.run(&head, f.alloc, f.io) catch unreachable;
+    var results = repo.ci.run(&head, f.alloc, f.io) catch return error.NotFound;
     defer results.raze();
 
     const meta_head = S.MetaHeadHtml{ .open_graph = .{} };

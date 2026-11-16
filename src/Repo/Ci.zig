@@ -16,8 +16,8 @@ pub const CiZon = struct {
     srctree: ?SrctreeZon,
 
     pub const SrctreeZon = struct {
-        ci: ?[]const u8,
-        docs: ?[]const u8,
+        ci: ?[]const u8 = null,
+        docs: ?[]const u8 = null,
 
         pub const empty: SrctreeZon = .{
             .ci = null,
