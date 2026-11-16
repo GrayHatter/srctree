@@ -100,19 +100,19 @@ fn editPost(f: *Frame) Error!void {
         var delta = Delta.new(rd.name, valid.title, valid.desc, if (f.user) |usr|
             usr.username.?
         else
-            try f.alloc.print("remote_address", .{}), f.io) catch unreachable;
+            try f.alloc.print("remote_address", .{}), f.io) catch return error.ServerFault;
 
         delta.state.draft = valid.preview orelse false;
 
         delta.attach = .issue;
-        delta.commit(f.io) catch unreachable;
+        delta.commit(f.io) catch return error.ServerFault;
 
         const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issues/{x}", .{ rd.name, delta.index });
-        return f.redirect(loc, .see_other) catch unreachable;
+        return try f.redirect(loc, .see_other);
     }
 
     const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issue/new", .{rd.name});
-    return f.redirect(loc, .see_other) catch unreachable;
+    return try f.redirect(loc, .see_other);
 }
 
 const IssueCreateReq = struct {
@@ -147,19 +147,19 @@ fn newPost(f: *Frame) Error!void {
         var delta = Delta.new(rd.name, valid.title, valid.desc, if (f.user) |usr|
             usr.username.?
         else
-            try f.alloc.print("remote_address", .{}), f.io) catch unreachable;
+            try f.alloc.print("remote_address", .{}), f.io) catch return error.ServerFault;
 
         delta.state.draft = valid.preview orelse false;
 
         delta.attach = .issue;
-        delta.commit(f.io) catch unreachable;
+        delta.commit(f.io) catch return error.ServerFault;
 
         const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issues/{x}", .{ rd.name, delta.index });
-        return f.redirect(loc, .see_other) catch unreachable;
+        return try f.redirect(loc, .see_other);
     }
 
     const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issue/new", .{rd.name});
-    return f.redirect(loc, .see_other) catch unreachable;
+    return try f.redirect(loc, .see_other);
 }
 
 const RemoteIssueCreateReq = struct {
@@ -188,7 +188,7 @@ fn newRemotePost(f: *Frame) Error!void {
     }
 
     const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issue/new", .{rd.name});
-    return f.redirect(loc, .see_other) catch unreachable;
+    return try f.redirect(loc, .see_other);
 }
 
 fn addComment(f: *Frame) Error!void {
@@ -484,15 +484,15 @@ fn fromRemoteUri(f: *Frame, repo_name: []const u8, uri_str: []const u8) !void {
     var delta = Delta.new(repo_name, data.title, data.description, if (f.user) |usr|
         usr.username.?
     else
-        try f.alloc.print("remote_address", .{}), f.io) catch unreachable;
+        try f.alloc.print("remote_address", .{}), f.io) catch return error.ServerFault;
 
     delta.attach = .remote;
     delta.attach_remote = uri_str;
-    delta.commit(f.io) catch unreachable;
+    delta.commit(f.io) catch return error.ServerFault;
 
     var buf: [2048]u8 = undefined;
     const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/issues/{x}", .{ repo_name, delta.index });
-    return f.redirect(loc, .see_other) catch unreachable;
+    return try f.redirect(loc, .see_other);
 }
 
 const std = @import("std");

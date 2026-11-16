@@ -41,7 +41,7 @@ fn isHash(slice: []const u8) bool {
 }
 
 fn treeOrBlobAtRef(f: *Frame, rd: RouteData, repo: *Git.Repo, cmt: Git.Commit) Router.Error!void {
-    var files: Git.Tree = (cmt.loadTree(repo, f.alloc, f.io) catch return error.Unknown);
+    var files: Git.Tree = (cmt.loadTree(repo, f.alloc, f.io) catch return error.ServerFault);
     const verb = rd.verb orelse return treeEndpoint(f, rd, repo, &files);
     var path = rd.path orelse return treeEndpoint(f, rd, repo, &files);
 

@@ -22,22 +22,21 @@ pub fn addComment(
 
     const user = if (f.user) |usr| usr.username.? else "public";
     if (valid.reopen.?) {
-        delta.setOpen(.{ .author = user, .message = valid.comment }, f.alloc, f.io) catch |e| switch (e) {
-            else => return error.ServerFault,
-        };
+        delta.setOpen(.{ .author = user, .message = valid.comment }, f.alloc, f.io) catch
+            return error.ServerFault;
     } else if (valid.close.?) {
-        delta.setClosed(.{ .author = user, .message = valid.comment }, f.alloc, f.io) catch |e| switch (e) {
-            else => return error.ServerFault,
-        };
+        delta.setClosed(.{ .author = user, .message = valid.comment }, f.alloc, f.io) catch
+            return error.ServerFault;
     } else {
-        const msg = Message.new(.comment, delta.index, user, valid.comment, f.io) catch unreachable;
+        const msg = Message.new(.comment, delta.index, user, valid.comment, f.io) catch
+            return error.ServerFault;
         delta.thread.addMessage(msg, f.alloc, f.io) catch return error.ServerFault;
     }
     var buf: [2048]u8 = undefined;
     const loc = try std.fmt.bufPrint(&buf, "/repo/{s}/" ++ location ++ "/{x}", .{ repo, id });
 
     //try events.newComment(repo, id, loc, msg orelse .empty, f.io);
-    f.redirect(loc, .see_other) catch unreachable;
+    try f.redirect(loc, .see_other);
 }
 
 pub fn incrView(d: *Delta, f: *Frame) !void {

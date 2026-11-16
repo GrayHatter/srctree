@@ -11,8 +11,8 @@ fn filenameIsHidden(name: []const u8) bool {
 fn readme(blobs: []Git.Blob, repo: *const Git.Repo, a: Allocator, io: Io) !?[]const u8 {
     for (blobs) |obj| {
         if (isReadme(obj.name)) {
-            const resolve = repo.load(Git.Blob, obj.sha, a, io) catch return error.Unknown;
-            const readme_html = htmlReadme(resolve.data.blob, a, io) catch unreachable;
+            const resolve = repo.load(Git.Blob, obj.sha, a, io) catch return error.ServerFault;
+            const readme_html = try htmlReadme(resolve.data.blob, a, io);
             return try a.print("{f}", .{readme_html[0]});
         }
     }
@@ -24,7 +24,7 @@ pub fn tree(ctx: *Frame, rd: RouteData, repo: *Git.Repo, files: *Git.Tree) Route
     const c = if (rd.ref) |ref|
         repo.objects.load(Git.Commit, .init(ref), ctx.alloc, ctx.io) catch return error.InvalidURI
     else
-        repo.HEAD(ctx.alloc, ctx.io) catch return error.Unknown;
+        repo.HEAD(ctx.alloc, ctx.io) catch return error.ServerFault;
 
     const branch_count = repo.refs.count();
     const commit_slug = std.mem.trim(u8, c.title[0..@min(c.title.len, 50)], " \n");
@@ -154,7 +154,7 @@ fn isReadme(name: []const u8) bool {
     return false;
 }
 
-fn htmlReadme(text: []const u8, a: Allocator, io: Io) ![]E {
+fn htmlReadme(text: []const u8, a: Allocator, io: Io) error{ OutOfMemory, WriteFailed }![]E {
     var dom: *DOM = .create(a);
 
     dom = dom.open(html.element("readme", &.{}, &.{}));
@@ -166,7 +166,8 @@ fn htmlReadme(text: []const u8, a: Allocator, io: Io) ![]E {
     var w: Writer = .fixed(buf);
     syntax.Markdown.translate(&r, &w, a, io) catch |err| switch (err) {
         error.InvalidMarkdown => try w.print("{f}", .{Abx.Html{ .text = text }}),
-        error.OutOfMemory, error.WriteFailed => return error.ServerFault,
+        error.OutOfMemory => return error.OutOfMemory,
+        error.WriteFailed => return error.WriteFailed,
     };
     dom.push(html.text(w.buffered()));
     dom = dom.close();

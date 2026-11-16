@@ -105,14 +105,14 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
 
     const diffstat = patch.patchStat();
     const og_title = try f.alloc.print("Commit by {s}: changed {} file{s} {f} [+{} -{}]", .{
-        f.alloc.print("{f}", .{abx.Html{ .text = current.author.name }}) catch unreachable,
+        try f.alloc.print("{f}", .{abx.Html{ .text = current.author.name }}),
         diffstat.files,
         if (diffstat.files > 1) "s" else "",
         human_time,
         diffstat.additions,
         diffstat.deletions,
     });
-    const og_desc = f.alloc.print("{f}", .{abx.Html{ .text = current.message }}) catch unreachable;
+    const og_desc = try f.alloc.print("{f}", .{abx.Html{ .text = current.message }});
     const count = rd.deltaCount(f);
     const body_header: S.BodyHeaderHtml = f.template_data.get(S.BodyHeaderHtml).?.*;
     var page = CommitPage.init(.{
@@ -145,7 +145,7 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
     });
 
     f.status = .ok;
-    return f.sendPage(&page) catch unreachable;
+    return try f.sendPage(&page);
 }
 
 pub fn viewAsPatch(f: *Frame, sha: []const u8, repo: git.Repo) Error!void {
@@ -158,7 +158,7 @@ pub fn viewAsPatch(f: *Frame, sha: []const u8, repo: git.Repo) Error!void {
         const diff = acts.formatPatchRange(range, f.io) catch return error.ServerFault;
         f.status = .ok;
         f.content_type = null;
-        f.response_headers.addCustom(f.alloc, "Content-Type", "text/x-patch") catch unreachable; // Firefox is trash
+        try f.response_headers.addCustom(f.alloc, "Content-Type", "text/x-patch"); // Firefox is trash
         try f.sendHeaders(.done);
         try f.downstream.writer.writeAll(diff);
         return;
@@ -211,7 +211,7 @@ pub fn commitCtx(c: Commit, repo: []const u8, a: Allocator, io: Io) !S.CommitHtm
     var r: Reader = .fixed(c.body);
     var w: Writer.Allocating = try .initCapacity(a, c.body.len);
     syntax.Markdown.translate(&r, &w.writer, a, io) catch |err| switch (err) {
-        error.InvalidMarkdown => w.writer.print("{f}", .{abx.Html{ .text = c.body }}) catch unreachable,
+        error.InvalidMarkdown => try w.writer.print("{f}", .{abx.Html{ .text = c.body }}),
         error.OutOfMemory, error.WriteFailed => return error.ServerFault,
     };
     const sha = try a.dupe(u8, c.sha.text().slice());

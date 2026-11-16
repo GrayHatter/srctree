@@ -131,7 +131,7 @@ pub const Router = struct {
     pub fn repoHeader(rd: Router, host: []const u8) !S.BaseRepoHeaderHtml {
         _ = rd;
         _ = host;
-        unreachable;
+        comptime unreachable;
     }
 
     fn validRepoName(name: ?[]const u8) ?[]const u8 {
@@ -234,10 +234,12 @@ fn sorter(_: void, l: []const u8, r: []const u8) bool {
     return std.mem.lessThan(u8, l, r);
 }
 
-fn svgPoints(repo: *const Repo, head: *const Git.Commit, arena: Allocator, io: Io) !Abx.Html {
+fn svgPoints(repo: *const Repo, head: *const Git.Commit, arena: Allocator, io: Io) error{OutOfMemory}!Abx.Html {
     const width = 52 * "l 100 100 ".len;
     const b = try arena.alloc(u8, width);
     errdefer arena.free(b);
+    errdefer comptime unreachable;
+
     var w: Writer = .fixed(b);
 
     var now: Io.Timestamp = .now(io, .real);
@@ -329,7 +331,7 @@ fn repoBlock(name: []const u8, repo: *Repo, a: Allocator, io: Io) !S.ReposHtml.R
                     continue;
                 },
             };
-            tag_list.append(a, tag) catch unreachable;
+            try tag_list.append(a, tag);
         },
         else => {},
     };
