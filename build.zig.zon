@@ -25,6 +25,5 @@
 
     .srctree = .{
         .ci = "test",
-        .docs = "docs",
     },
 }
