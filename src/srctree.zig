@@ -255,6 +255,7 @@ fn trafficFilter(fr: *Frame) ?BuildFn {
 
     if (fr.request.user_agent) |*ua| {
         if (find(u8, ua.string, "DXXSearch")) |_| return dropRequest(fr, "dxx crap");
+        if (find(u8, ua.string, "Grammarly")) |_| return dropRequest(fr, "impersonation");
         return switch (ua.agent) {
             .bot => botRequest(fr, ua),
             .browser => browserRequest(fr, ua),
