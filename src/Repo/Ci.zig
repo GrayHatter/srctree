@@ -384,12 +384,8 @@ pub const Source = struct {
         log.info("CI.Source buildMain", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
-            "zig",
-            "build",
-            "--summary",
-            "all",
-            "--maxrss",
-            "300000",
+            "zig",       "build",
+            "--summary", "all",
             "install",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
 
@@ -408,12 +404,8 @@ pub const Source = struct {
         log.info("CI.Source buildTests", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
-            "zig",
-            "build",
-            "--summary",
-            "all",
-            "--maxrss",
-            "300000",
+            "zig",       "build",
+            "--summary", "all",
             "test",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
         const lap = start.untilNow(io, .awake).toMilliseconds();
@@ -433,12 +425,8 @@ pub const Source = struct {
         log.info("CI.Source buildDocs", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
-            "zig",
-            "build",
-            "--summary",
-            "all",
-            "--maxrss",
-            "300000",
+            "zig",       "build",
+            "--summary", "all",
             "docs",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
         const lap = start.untilNow(io, .awake).toMilliseconds();
