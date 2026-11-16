@@ -4,13 +4,39 @@ zon_conf: ?CiZon = null,
 zon_arena: ?std.heap.ArenaAllocator = null,
 conf_bytes: [:0]const u8 = &.{},
 working_dir: ?Io.Dir = null,
-source: Source = .{},
+source: Source = undefined,
 cache: Cache = .{},
 artifacts: Artifacts = .{},
 
 const Ci = @This();
 
 pub const Result = types.CI.Result;
+
+pub const RunResults = union(enum) {
+    saved: types.CI,
+    active: struct {
+        build: Source.Stdio,
+        tests: Source.Stdio,
+        docs: Source.Stdio,
+    },
+
+    pub fn save(rr: *const RunResults, ci: *types.CI, a: Allocator, io: Io) !void {
+        try ci.addStep(try .new(ci, "build", rr.active.build.err.writer.buffered(), io), a);
+        try ci.addStep(try .new(ci, "tests", rr.active.tests.err.writer.buffered(), io), a);
+        try ci.addStep(try .new(ci, "docs", rr.active.docs.err.writer.buffered(), io), a);
+    }
+
+    pub fn raze(rr_: *RunResults) void {
+        switch (rr_.*) {
+            .saved => {},
+            .active => |*rr| {
+                rr.build.raze();
+                rr.tests.raze();
+                rr.docs.raze();
+            },
+        }
+    }
+};
 
 pub const CiZon = struct {
     srctree: ?SrctreeZon,
@@ -84,32 +110,6 @@ pub fn prepare(ci: *Ci, io: Io) !void {
     } else return error.ConfigMissing;
 }
 
-pub const RunResults = union(enum) {
-    saved: types.CI,
-    active: struct {
-        build: Source.Stdio,
-        tests: Source.Stdio,
-        docs: Source.Stdio,
-    },
-
-    pub fn save(rr: *const RunResults, ci: *types.CI, a: Allocator, io: Io) !void {
-        try ci.addStep(try .new(ci, "build", rr.active.build.err.writer.buffered(), io), a);
-        try ci.addStep(try .new(ci, "tests", rr.active.tests.err.writer.buffered(), io), a);
-        try ci.addStep(try .new(ci, "docs", rr.active.docs.err.writer.buffered(), io), a);
-    }
-
-    pub fn raze(rr_: *RunResults) void {
-        switch (rr_.*) {
-            .saved => {},
-            .active => |*rr| {
-                rr.build.raze();
-                rr.tests.raze();
-                rr.docs.raze();
-            },
-        }
-    }
-};
-
 pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults {
     const repo: *Repo = @fieldParentPtr("ci", ci);
 
@@ -117,26 +117,34 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
         return .{ .saved = saved };
     } else |_| if (!ci.enabled) return error.Disabled;
 
+    var start: Io.Timestamp = Io.Clock.awake.now(io);
+    var lap: Io.Timestamp = Io.Clock.awake.now(io);
     var saved = try types.CI.new(repo.name.?, "undefined", commit.sha, io);
     defer saved.commit(io) catch {};
 
     try ci.source.init(repo.name.?, commit, a, io);
     defer ci.source.raze(a, io);
     try ci.source.checkout(a, io);
+    log.info("source ready {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    lap = Io.Clock.awake.now(io);
 
     try ci.cache.init(io);
     defer ci.cache.raze(a, io);
-
     try ci.cache.inject(ci.source.dir, a, io);
     defer ci.cache.backup(ci.source.dir, a, io);
+    log.info("cache ready {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    lap = Io.Clock.awake.now(io);
 
     try ci.source.setup(a, io);
     const rr = try ci.source.buildAll(&saved, a, io);
+    log.info("build done {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    lap = Io.Clock.awake.now(io);
 
     try ci.artifacts.init(ci.source.dir, commit.sha, a, io);
     _ = ci.artifacts.saveAll(a, io) catch |e| {
         log.err("artifacts saveAll failed {}", .{e});
     };
+    log.info("artifacts saved {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
 
     return rr;
 }
@@ -276,9 +284,9 @@ pub const Artifacts = struct {
 };
 
 pub const Source = struct {
-    dir: Io.Dir = undefined,
-    commit: *const git.Commit = undefined,
-    tree: git.Tree = undefined,
+    dir: Io.Dir,
+    commit: *const git.Commit,
+    tree: git.Tree,
 
     pub const Stdio = struct {
         success: bool = false,
