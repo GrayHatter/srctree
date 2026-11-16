@@ -137,7 +137,10 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
         },
         .commit = try commitCtx(current, repo_name, f.alloc, f.io),
         .comments = .{ .messages = &.{} },
-        .patch = Diffs.patchStruct(f.alloc, &patch, patch_view_mode) catch return error.Unknown,
+        .patch = Diffs.patchStruct(f.alloc, &patch, patch_view_mode) catch |e| {
+            log.err("err {}", .{e});
+            return error.ServerFault;
+        },
         .inline_toggle = if (patch_view_mode == .inlined) .inlined else .split,
     });
 

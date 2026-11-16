@@ -60,8 +60,8 @@ pub const Inlined = struct {
         if (inl.file_idx > 0)
             fnum = try std.fmt.bufPrint(&fnum_b, "F{d}", .{inl.file_idx});
 
-        var line_b: [0x200]u8 = undefined;
-        var write_b: [0x200]u8 = undefined;
+        var line_b: [8192]u8 = undefined;
+        var write_b: [8192]u8 = undefined;
 
         for (inl.lines) |raw_line| {
             var line: Diff.Line = raw_line;
@@ -71,9 +71,12 @@ pub const Inlined = struct {
                 .hdr, .nul => try fmtLine(line, fnum, w),
                 .ctx, .add, .del => |*raw| {
                     // use raw.text to cover writer.len
-                    std.debug.assert(raw.text.len < line_b.len);
-                    const text = std.mem.trimStart(u8, raw.text, " \t\n");
-                    if (text.len == 0) {
+                    var text = std.mem.trimStart(u8, raw.text, " \t\n");
+                    if (text.len >= line_b.len) {
+                        // raw. here is intentional
+                        log.err("raw text len is absurd {}", .{raw.text.len});
+                        text.len = 8191;
+                    } else if (text.len == 0) {
                         try writer.writeByte('\n');
                         try fmtLine(line, fnum, w);
                         continue;
@@ -81,10 +84,8 @@ pub const Inlined = struct {
                     @memcpy(line_b[0..text.len], text);
                     line_b[text.len] = 0;
                     const input: [:0]u8 = line_b[0..text.len :0];
-                    for (0..raw.text.len - text.len) |_| try writer.writeByte(' ');
-                    syntax.zig.highlight(input, &writer, a) catch {
-                        try writer.writeAll(input);
-                    };
+                    for (0..raw.text.len -| text.len) |_| try writer.writeByte(' ');
+                    syntax.zig.highlight(input, &writer, a) catch try writer.writeAll(input);
                     raw.text = writer.buffered();
                     raw.clean = true;
                     try fmtLine(line, fnum, w);
@@ -168,8 +169,8 @@ pub const Split = struct {
             if (split.file_idx > 0)
                 fnum = try std.fmt.bufPrint(&fnum_b, "F{d}", .{split.file_idx});
 
-            var line_b: [0x200]u8 = undefined;
-            var write_b: [0x200]u8 = undefined;
+            var line_b: [8192]u8 = undefined;
+            var write_b: [8192]u8 = undefined;
 
             for (split.left) |raw_line| {
                 var line: Diff.Line = raw_line;
@@ -179,9 +180,12 @@ pub const Split = struct {
                     .hdr, .nul => try fmtLine(line, fnum, w),
                     .ctx, .add, .del => |*raw| {
                         // use raw.text to cover writer.len
-                        std.debug.assert(raw.text.len < line_b.len);
-                        const text = std.mem.trimStart(u8, raw.text, " \t\n");
-                        if (text.len == 0) {
+                        var text = std.mem.trimStart(u8, raw.text, " \t\n");
+                        if (text.len >= line_b.len) {
+                            // raw. here is intentional
+                            log.err("raw text len is absurd {}", .{raw.text.len});
+                            text.len = 8191;
+                        } else if (text.len == 0) {
                             try writer.writeByte('\n');
                             try fmtLine(line, fnum, w);
                             continue;
@@ -189,7 +193,7 @@ pub const Split = struct {
                         @memcpy(line_b[0..text.len], text);
                         line_b[text.len] = 0;
                         const input: [:0]u8 = line_b[0..text.len :0];
-                        for (0..raw.text.len - text.len) |_| try writer.writeByte(' ');
+                        for (0..raw.text.len -| text.len) |_| try writer.writeByte(' ');
                         syntax.zig.highlight(input, &writer, a) catch {
                             try writer.writeAll(input);
                         };
@@ -234,8 +238,8 @@ pub const Split = struct {
             if (split.file_idx > 0)
                 fnum = try std.fmt.bufPrint(&fnum_b, "F{d}", .{split.file_idx});
 
-            var line_b: [0x200]u8 = undefined;
-            var write_b: [0x200]u8 = undefined;
+            var line_b: [8192]u8 = undefined;
+            var write_b: [8192]u8 = undefined;
 
             for (split.right) |raw_line| {
                 var line: Diff.Line = raw_line;
@@ -245,9 +249,12 @@ pub const Split = struct {
                     .hdr, .nul => try fmtLine(line, fnum, w),
                     .ctx, .add, .del => |*raw| {
                         // use raw.text to cover writer.len
-                        std.debug.assert(raw.text.len < line_b.len);
-                        const text = std.mem.trimStart(u8, raw.text, " \t\n");
-                        if (text.len == 0) {
+                        var text = std.mem.trimStart(u8, raw.text, " \t\n");
+                        if (text.len >= line_b.len) {
+                            // raw. here is intentional
+                            log.err("raw text len is absurd {}", .{raw.text.len});
+                            text.len = 8191;
+                        } else if (text.len == 0) {
                             try writer.writeByte('\n');
                             try fmtLine(line, fnum, w);
                             continue;
@@ -255,7 +262,7 @@ pub const Split = struct {
                         @memcpy(line_b[0..text.len], text);
                         line_b[text.len] = 0;
                         const input: [:0]u8 = line_b[0..text.len :0];
-                        for (0..raw.text.len - text.len) |_| try writer.writeByte(' ');
+                        for (0..raw.text.len -| text.len) |_| try writer.writeByte(' ');
                         syntax.zig.highlight(input, &writer, a) catch {
                             try writer.writeAll(input);
                         };
