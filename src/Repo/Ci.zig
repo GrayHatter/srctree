@@ -131,12 +131,12 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
     defer ci.cache.backup(ci.source.dir, a, io);
 
     try ci.source.setup(a, io);
-    const rr = try ci.source.buildAll(a, io);
+    const rr = try ci.source.buildAll(&saved, a, io);
 
     try ci.artifacts.init(ci.source.dir, commit.sha, a, io);
-    _ = try ci.artifacts.saveAll(a, io);
-
-    try rr.save(&saved, a, io);
+    _ = ci.artifacts.saveAll(a, io) catch |e| {
+        log.err("artifacts saveAll failed {}", .{e});
+    };
 
     return rr;
 }
@@ -203,21 +203,19 @@ pub const Artifacts = struct {
             try art.saveDocs(zig_out, a, io);
             try art.saveLib(a, io);
         } else |err| switch (err) {
-            error.NotDir => log.err("unable to open `zig-out' {}", .{err}),
-
+            error.FileNotFound, error.NotDir => log.err("unable to open `zig-out' {}", .{err}),
             error.Canceled => return error.Canceled,
-            error.SystemResources => unreachable,
-            error.AccessDenied => unreachable,
-            error.Unexpected => unreachable,
-            error.PermissionDenied => unreachable,
-            error.NoDevice => unreachable,
-            error.ProcessFdQuotaExceeded => unreachable,
-            error.SystemFdQuotaExceeded => unreachable,
-            error.SymLinkLoop => unreachable,
-            error.FileNotFound => unreachable,
-            error.NetworkNotFound => unreachable,
-            error.NameTooLong => unreachable,
-            error.BadPathName => unreachable,
+            error.SystemResources => return error.SystemResources,
+            error.AccessDenied => return error.AccessDenied,
+            error.Unexpected => return error.Unexpected,
+            error.PermissionDenied => return error.PermissionDenied,
+            error.NoDevice => return error.NoDevice,
+            error.ProcessFdQuotaExceeded => return error.ProcessFdQuotaExceeded,
+            error.SystemFdQuotaExceeded => return error.SystemFdQuotaExceeded,
+            error.SymLinkLoop => return error.SymLinkLoop,
+            error.NetworkNotFound => return error.NetworkNotFound,
+            error.NameTooLong => return error.NameTooLong,
+            error.BadPathName => return error.BadPathName,
         }
 
         return output;
@@ -345,25 +343,54 @@ pub const Source = struct {
         _ = io;
     }
 
-    pub fn buildAll(src: *Source, a: Allocator, io: Io) !RunResults {
+    pub fn buildAll(src: *Source, ci: *types.CI, a: Allocator, io: Io) !RunResults {
+        var rr: RunResults = .{ .active = .{
+            .build = undefined,
+            .tests = undefined,
+            .docs = undefined,
+        } };
+
         const mbuild = try src.buildMain(a, io);
         log.info("build {s}", .{if (mbuild.success) "successful" else "failed"});
+        rr.active.build = mbuild;
+        if (types.CI.Step.new(ci, "build", rr.active.build.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| {
+                log.err("save build data failed {}", .{e});
+            };
+        } else |e| log.err("save build data failed {}", .{e});
+
         const tests = try src.buildTests(a, io);
-        log.info("tests {s}", .{if (mbuild.success) "successful" else "failed"});
+        log.info("tests {s}", .{if (tests.success) "successful" else "failed"});
+        rr.active.tests = tests;
+        if (types.CI.Step.new(ci, "tests", rr.active.tests.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| {
+                log.err("save tests data failed {}", .{e});
+            };
+        } else |e| log.err("save tests data failed {}", .{e});
+
         const docs = try src.buildDocs(a, io);
-        log.info("docs {s}", .{if (mbuild.success) "successful" else "failed"});
-        // save build output
-        return .{ .active = .{
-            .build = mbuild,
-            .tests = tests,
-            .docs = docs,
-        } };
+        log.info("docs {s}", .{if (docs.success) "successful" else "failed"});
+        rr.active.docs = docs;
+        if (types.CI.Step.new(ci, "docs", rr.active.docs.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| {
+                log.err("save docs data failed {}", .{e});
+            };
+        } else |e| log.err("save docs data failed {}", .{e});
+        return rr;
     }
 
     pub fn buildMain(src: *Source, a: Allocator, io: Io) !Stdio {
         log.info("CI.Source buildMain", .{});
         var stdio: Stdio = .init(a);
-        const term = try src.exec(&.{ "zig", "build", "--summary", "all" }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+        const term = try src.exec(&.{
+            "zig",
+            "build",
+            "--summary",
+            "all",
+            "--maxrss",
+            "300000",
+            "install",
+        }, &stdio.out.writer, &stdio.err.writer, null, a, io);
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
         return stdio.term(term);
@@ -372,7 +399,15 @@ pub const Source = struct {
     pub fn buildTests(src: *Source, a: Allocator, io: Io) !Stdio {
         log.info("CI.Source buildTests", .{});
         var stdio: Stdio = .init(a);
-        const term = try src.exec(&.{ "zig", "build", "--summary", "all", "test" }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+        const term = try src.exec(&.{
+            "zig",
+            "build",
+            "--summary",
+            "all",
+            "--maxrss",
+            "300000",
+            "test",
+        }, &stdio.out.writer, &stdio.err.writer, null, a, io);
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
         return stdio.term(term);
@@ -381,7 +416,15 @@ pub const Source = struct {
     pub fn buildDocs(src: *Source, a: Allocator, io: Io) !Stdio {
         log.info("CI.Source buildDocs", .{});
         var stdio: Stdio = .init(a);
-        const term = try src.exec(&.{ "zig", "build", "--summary", "all", "docs" }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+        const term = try src.exec(&.{
+            "zig",
+            "build",
+            "--summary",
+            "all",
+            "--maxrss",
+            "300000",
+            "docs",
+        }, &stdio.out.writer, &stdio.err.writer, null, a, io);
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
         return stdio.term(term);
@@ -462,7 +505,7 @@ pub const Cache = struct {
                     .open_options = .{ .iterate = true },
                 });
             } else return error.BadConfig;
-        } else unreachable;
+        } else return error.BadConfig;
     }
 
     pub fn raze(c: *Cache, _: Allocator, io: Io) void {
