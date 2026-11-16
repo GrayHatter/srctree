@@ -145,6 +145,8 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
     });
 
     f.status = .ok;
+
+    f.response_headers.addCustom(f.alloc, "X-Robots-Tag", "nofollow") catch {};
     return try f.sendPage(&page);
 }
 
@@ -365,6 +367,7 @@ fn sendCommits(f: *Frame, list: []const S.CommitListHtml.CommitList, repo_name: 
         } else null,
     });
 
+    f.response_headers.addCustom(f.alloc, "X-Robots-Tag", "none") catch {};
     try f.sendPage(&page);
 }
 
