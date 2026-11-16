@@ -328,13 +328,6 @@ pub fn ref(repo: Repo, str: []const u8) !Sha {
     };
 }
 
-pub fn resolve(self: Repo, r: Ref) !Sha {
-    switch (r) {
-        .tag => unreachable,
-        .branch => |b| return try self.ref(b.name),
-    }
-}
-
 pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
     const refname = repo.refs.map.get("HEAD") orelse return error.CommitInvalid;
     switch (refname) {
@@ -345,6 +338,43 @@ pub fn HEAD(repo: *const Repo, a: Allocator, io: Io) !Commit {
         },
         else => unreachable,
     }
+}
+
+pub const CheckoutError = error{
+    Ambigious,
+    Canceled,
+    CorruptObject,
+    Io,
+    OutOfMemory,
+    StreamTooLong,
+    UnableToLoadSha,
+    UnableToLoadTree,
+    ObjectNotFound,
+    ShaNotFound,
+    TreeNotFound,
+};
+
+fn checkoutTree(repo: *const Repo, tree: Tree, dest: Io.Dir, a: Allocator, io: Io) CheckoutError!void {
+    return try tree.checkout(dest, repo, a, io);
+}
+
+pub fn checkout(repo: *const Repo, src: Sha, dest: Io.Dir, a: Allocator, io: Io) CheckoutError!void {
+    const commit = repo.load(Commit, src, a, io) catch |e| switch (e) {
+        error.WrongType => {
+            const tree = repo.load(Tree, src, a, io) catch return error.UnableToLoadSha;
+            return try repo.checkoutTree(tree, dest, a, io);
+        },
+        error.Canceled => return error.Canceled,
+        error.CorruptObject => return error.CorruptObject,
+        error.Io => return error.Io,
+        error.ObjectNotFound => return error.ObjectNotFound,
+        error.OutOfMemory => return error.OutOfMemory,
+        error.ShaNotFound => return error.ShaNotFound,
+        error.StreamTooLong => return error.StreamTooLong,
+        error.Ambiguous, error.TooShort => return error.Ambigious,
+    };
+    const tree = commit.loadTree(repo, a, io) catch return error.UnableToLoadTree;
+    return try repo.checkoutTree(tree, dest, a, io);
 }
 
 pub fn description(self: Repo, a: Allocator, io: Io) ![]u8 {
@@ -389,6 +419,7 @@ fn trimWs(str: []const u8) []const u8 {
 }
 
 test Repo {
+    _ = &std.testing.refAllDecls(Repo);
     _ = &Objects;
 }
 

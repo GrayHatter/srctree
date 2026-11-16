@@ -16,11 +16,30 @@ pub fn init(sha: Sha, blob: []u8) Tree {
     };
 }
 
-pub fn loadSha(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Tree {
-    return try repo.objects.load(Tree, sha, a, io);
+pub fn load(sha: Sha, repo: *const Repo, a: Allocator, io: Io) !Tree {
+    return repo.objects.load(Tree, sha, a, io) catch |e| switch (e) {
+        error.Canceled => return error.Canceled,
+        error.CorruptObject => return error.CorruptObject,
+        error.Io => return error.Io,
+        error.ObjectNotFound => return error.ObjectNotFound,
+        error.OutOfMemory => return error.OutOfMemory,
+        error.ShaNotFound => return error.ShaNotFound,
+        error.StreamTooLong => return error.StreamTooLong,
+        error.WrongType => return error.WrongType,
+        error.Ambiguous => unreachable, // You're holding it wrong
+    };
 }
 
-pub fn checkout(t: Tree, dir: Io.Dir, repo: *const Repo, a: Allocator, io: Io) !void {
+pub const CheckoutError = error{
+    OutOfMemory,
+    Canceled,
+    Io,
+    StreamTooLong,
+    TreeNotFound,
+    CorruptObject,
+};
+
+pub fn checkout(t: Tree, dir: Io.Dir, repo: *const Repo, a: Allocator, io: Io) CheckoutError!void {
     log.debug("checkout {f}\n", .{t.sha.text()});
     var itr = t.iterate();
     while (itr.next()) |file| {
@@ -32,19 +51,27 @@ pub fn checkout(t: Tree, dir: Io.Dir, repo: *const Repo, a: Allocator, io: Io) !
                     else => null,
                 };
                 defer if (data) |d| d.raze(a);
-                const new = try dir.createFile(io, file.name, .{});
+                const new = dir.createFile(io, file.name, .{}) catch return error.Io;
                 defer new.close(io);
-                try new.writePositionalAll(io, (data orelse file).data.blob, 0);
+                new.writePositionalAll(io, (data orelse file).data.blob, 0) catch return error.Io;
             },
             .dir => {
                 log.debug("creating dir {s}", .{file.name});
-                const tree2 = try Tree.loadSha(file.sha, repo, a, io);
+                const tree2 = Tree.load(file.sha, repo, a, io) catch |e| switch (e) {
+                    error.Canceled => return error.Canceled,
+                    error.CorruptObject => return error.CorruptObject,
+                    error.Io => return error.Io,
+                    error.ObjectNotFound, error.ShaNotFound => return error.TreeNotFound,
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.StreamTooLong => return error.StreamTooLong,
+                    error.WrongType => unreachable,
+                };
                 defer tree2.raze(a);
-                const new = try dir.createDirPathOpen(io, file.name, .{});
+                const new = dir.createDirPathOpen(io, file.name, .{}) catch return error.Io;
                 defer new.close(io);
                 try tree2.checkout(new, repo, a, io);
             },
-            .submodule => {},
+            .submodule => log.err("Ignoring submodule during checkout", .{}),
         }
     }
 }
