@@ -125,26 +125,38 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
     try ci.source.init(repo.name.?, commit, a, io);
     defer ci.source.raze(a, io);
     try ci.source.checkout(a, io);
-    log.info("source ready {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    log.info(
+        "source ready {} ({})",
+        .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() },
+    );
     lap = Io.Clock.awake.now(io);
 
     try ci.cache.init(io);
     defer ci.cache.raze(a, io);
     try ci.cache.inject(ci.source.dir, a, io);
     defer ci.cache.backup(ci.source.dir, a, io);
-    log.info("cache ready {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    log.info(
+        "cache ready {} ({})",
+        .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() },
+    );
     lap = Io.Clock.awake.now(io);
 
     try ci.source.setup(a, io);
     const rr = try ci.source.buildAll(&saved, a, io);
-    log.info("build done {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    log.info(
+        "build done {} ({})",
+        .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() },
+    );
     lap = Io.Clock.awake.now(io);
 
     try ci.artifacts.init(ci.source.dir, commit.sha, a, io);
     _ = ci.artifacts.saveAll(a, io) catch |e| {
         log.err("artifacts saveAll failed {}", .{e});
     };
-    log.info("artifacts saved {} ({})", .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() });
+    log.info(
+        "artifacts saved {} ({})",
+        .{ lap.untilNow(io, .awake).toMilliseconds(), start.untilNow(io, .awake).toMilliseconds() },
+    );
 
     return rr;
 }
@@ -358,36 +370,17 @@ pub const Source = struct {
             .docs = undefined,
         } };
 
-        const mbuild = try src.buildMain(a, io);
-        log.info("build {s}", .{if (mbuild.success) "successful" else "failed"});
+        const mbuild = try src.buildMain(ci, a, io);
         rr.active.build = mbuild;
-        if (types.CI.Step.new(ci, "build", rr.active.build.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| {
-                log.err("save build data failed {}", .{e});
-            };
-        } else |e| log.err("save build data failed {}", .{e});
-
-        const tests = try src.buildTests(a, io);
-        log.info("tests {s}", .{if (tests.success) "successful" else "failed"});
+        const tests = try src.buildTests(ci, a, io);
         rr.active.tests = tests;
-        if (types.CI.Step.new(ci, "tests", rr.active.tests.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| {
-                log.err("save tests data failed {}", .{e});
-            };
-        } else |e| log.err("save tests data failed {}", .{e});
-
-        const docs = try src.buildDocs(a, io);
-        log.info("docs {s}", .{if (docs.success) "successful" else "failed"});
+        const docs = try src.buildDocs(ci, a, io);
         rr.active.docs = docs;
-        if (types.CI.Step.new(ci, "docs", rr.active.docs.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| {
-                log.err("save docs data failed {}", .{e});
-            };
-        } else |e| log.err("save docs data failed {}", .{e});
         return rr;
     }
 
-    pub fn buildMain(src: *Source, a: Allocator, io: Io) !Stdio {
+    pub fn buildMain(src: *Source, ci: *types.CI, a: Allocator, io: Io) !Stdio {
+        var start: Io.Timestamp = Io.Clock.awake.now(io);
         log.info("CI.Source buildMain", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
@@ -399,12 +392,19 @@ pub const Source = struct {
             "300000",
             "install",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+
+        const lap = start.untilNow(io, .awake).toMilliseconds();
+        log.info("build {s} (took {}ms)", .{ if (term) "successful" else "failed", lap });
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
+        if (types.CI.Step.new(ci, "build", stdio.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| log.err("save build data failed {}", .{e});
+        } else |e| log.err("save build data failed {}", .{e});
         return stdio.term(term);
     }
 
-    pub fn buildTests(src: *Source, a: Allocator, io: Io) !Stdio {
+    pub fn buildTests(src: *Source, ci: *types.CI, a: Allocator, io: Io) !Stdio {
+        const start: Io.Timestamp = Io.Clock.awake.now(io);
         log.info("CI.Source buildTests", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
@@ -416,12 +416,20 @@ pub const Source = struct {
             "300000",
             "test",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+        const lap = start.untilNow(io, .awake).toMilliseconds();
+        log.info("tests {s} (took {}ms)", .{ if (term) "successful" else "failed", lap });
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
+
+        if (types.CI.Step.new(ci, "tests", stdio.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| log.err("save tests data failed {}", .{e});
+        } else |e| log.err("save tests data failed {}", .{e});
+
         return stdio.term(term);
     }
 
-    pub fn buildDocs(src: *Source, a: Allocator, io: Io) !Stdio {
+    pub fn buildDocs(src: *Source, ci: *types.CI, a: Allocator, io: Io) !Stdio {
+        var start: Io.Timestamp = Io.Clock.awake.now(io);
         log.info("CI.Source buildDocs", .{});
         var stdio: Stdio = .init(a);
         const term = try src.exec(&.{
@@ -433,8 +441,13 @@ pub const Source = struct {
             "300000",
             "docs",
         }, &stdio.out.writer, &stdio.err.writer, null, a, io);
+        const lap = start.untilNow(io, .awake).toMilliseconds();
+        log.info("docs {s} (took {}ms)", .{ if (term) "successful" else "failed", lap });
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
+        if (types.CI.Step.new(ci, "docs", stdio.err.writer.buffered(), io)) |step| {
+            ci.addStep(step, a) catch |e| log.err("save docs data failed {}", .{e});
+        } else |e| log.err("save docs data failed {}", .{e});
         return stdio.term(term);
     }
 
