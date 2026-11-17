@@ -3,11 +3,12 @@ depth: Depth,
 string: []const u8,
 quota: usize,
 rules: ArrayList(Rule),
-ordering: [5]?Magic.Sort = @splat(null),
+sorter: Sorter = .{},
 full_term_count: usize = 0,
 repos: ArrayList(Repo),
 hits: ArrayList(Hit),
 excluded: Exclude = .empty,
+extra_lines: usize = 6,
 // Unstable API
 only: ?Magic.Only,
 repo: ?*Repo,
@@ -659,6 +660,64 @@ pub fn RepoTypeIterator(Type: type, Indexer: type, wrap: fn (Type) Hit.Result) t
     };
 }
 
+const Sorter = struct {
+    rules: [5]?Magic.Sort = @splat(null),
+    idx: usize = 0,
+    randomness: [84]u8 = "eventually I'll put some reasonable random gen thingy here, but for now this will do".*,
+    extra: usize = undefined,
+
+    pub fn init(sorter: *Sorter, rules: *ArrayList(Rule)) void {
+        var buf: [5]usize = undefined;
+        var idx: usize = 0;
+        defer rules.orderedRemoveMany(buf[0..idx]);
+        for (rules.items, 0..) |r, i| {
+            if (idx == 5) break;
+            switch (r.rule) {
+                .sort => |rule| {
+                    sorter.rules[idx] = rule;
+                    buf[idx] = i;
+                    idx += 1;
+                },
+                else => continue,
+            }
+        }
+    }
+
+    pub fn sort(sorter: *Sorter, list: []Hit) void {
+        if (sorter.rules[0] == null) return sorter.default(list);
+        for (sorter.rules) |r| {
+            const rule = r orelse break;
+            switch (rule) {
+                .default, .liveness => std.sort.heap(Hit, list, {}, liveness),
+                .random => {
+                    sorter.extra = @intFromPtr(list.ptr);
+                    std.sort.heap(Hit, list, sorter, random);
+                },
+                else => {},
+            }
+        }
+    }
+
+    fn liveness(_: void, lhs: Hit, rhs: Hit) bool {
+        return lhs.liveness.order(rhs.liveness) == .gt;
+    }
+
+    fn random(sorter: *Sorter, lhs: Hit, rhs: Hit) bool {
+        const mask: u8 = sorter.randomness[sorter.idx % 84];
+        const rand: u8 = @intCast((@backingInt(lhs.liveness) & 0xff) ^ mask);
+        sorter.idx +%= sorter.extra;
+        sorter.idx -|= 3;
+        if (rand < 0x42) return true;
+        sorter.idx +%= @intCast(@backingInt(rhs.liveness));
+        if (rand > 0x69) return false;
+        return rand & 1 == 0;
+    }
+
+    fn default(_: *Sorter, list: []Hit) void {
+        std.sort.heap(Hit, list, {}, liveness);
+    }
+};
+
 pub fn init(string: []const u8, d: Depth, a: Allocator) !Search {
     var rules: ArrayList(Rule) = .empty;
 
@@ -736,53 +795,8 @@ pub fn searchAll(search: *Search, io: Io) !void {
 
 pub fn sortHits(search: *Search) void {
     if (search.hits.items.len > 200) return;
-
-    for (search.rules.items) |r| switch (r.rule) {
-        .sort => |srt| {
-            return search.sortBy(srt);
-        },
-        else => {},
-    };
-}
-
-const sorting = struct {
-    fn liveness(_: void, lhs: Hit, rhs: Hit) bool {
-        return lhs.liveness.order(rhs.liveness) == .gt;
-    }
-
-    const RandCtx = struct {
-        idx: usize = 0,
-        random: [84]u8 = "eventually I'll put some reasonable random gen thingy here, but for now this will do".*,
-        extra: usize = undefined,
-    };
-
-    fn random(rc: *RandCtx, lhs: Hit, rhs: Hit) bool {
-        const mask: u8 = rc.random[rc.idx % 84];
-        const rand: u8 = @intCast((@backingInt(lhs.liveness) & 0xff) ^ mask);
-        rc.idx +%= rc.extra;
-        rc.idx -|= 3;
-        if (rand < 0x42) return true;
-        rc.idx +%= @intCast(@backingInt(rhs.liveness));
-        if (rand > 0x69) return false;
-        return rand & 1 == 0;
-    }
-};
-
-pub fn sortBy(search: *Search, srt: Magic.Sort) void {
-    const local = struct {
-        var ctx: sorting.RandCtx = .{};
-    };
-
-    switch (srt) {
-        .default, .liveness => {
-            std.sort.heap(Hit, search.hits.items, {}, sorting.liveness);
-        },
-        .random => {
-            local.ctx.extra = @intFromPtr(search.hits.items.ptr);
-            std.sort.heap(Hit, search.hits.items, &local.ctx, sorting.random);
-        },
-        else => {},
-    }
+    search.sorter.init(&search.rules);
+    return search.sorter.sort(search.hits.items);
 }
 
 pub fn populateRepos(search: *Search, vis: Repo.Visibility.Select, io: Io) !void {
@@ -1105,8 +1119,6 @@ fn appendHit(search: *Search, hit: Hit, from: From) !void {
     }
 }
 
-const extra_lines: usize = 6;
-
 pub fn searchFiles(
     search: *Search,
     repo: *Repo,
@@ -1127,12 +1139,12 @@ pub fn searchFiles(
     var hits: ArrayList(S.SearchFlavor.File) = try .initCapacity(search.alloc, file_list.items.len);
     for (file_list.items) |hit| {
         var start: usize = hit.hit_idx;
-        var before: usize = extra_lines;
+        var before: usize = search.extra_lines;
         while (start > 0 and before > 0) : (start -|= 1) {
             if (hit.code[start] == '\n') before -|= 1;
         }
         var end: usize = hit.hit_idx;
-        var after: usize = extra_lines;
+        var after: usize = search.extra_lines;
         while (end < hit.code.len and after > 0) : (end += 1) {
             if (hit.code[end] == '\n') after -|= 1;
         }
