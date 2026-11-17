@@ -146,6 +146,13 @@ pub const Hit = struct {
         max = std.math.maxInt(isize),
         _,
 
+        pub fn fromFile(f: *const Result.File) Liveness {
+            var live: isize = 0;
+            _, const name = std.mem.cutLast(u8, f.path, "/") orelse .{ &.{}, f.path };
+            if (std.ascii.startsWithIgnoreCase(name, "readme")) live += 10000;
+            return @fromBackingInt(live);
+        }
+
         pub fn fromDelta(d: *const Delta) Liveness {
             var live: isize = 0;
             live += @intCast(d.thread.count * 2000);
@@ -956,8 +963,7 @@ fn searchTree(
             error.StreamTooLong => continue,
             error.Canceled => return,
             error.Io => return error.Io,
-            error.Ambiguous => unreachable, // corrupted repo?
-            else => unreachable,
+            error.WrongType, error.Ambiguous => unreachable, // corrupted repo?
         };
         switch (meta.kind) {
             .tree => for (search.rules.items) |r| {
@@ -1041,17 +1047,19 @@ fn searchInBlob(search: *Search, repo: *Repo, path: []const u8, b: *const git.Bl
                     const found_line = countScalar(u8, b.data.blob[0..i], '\n');
                     const line_count = countScalar(u8, b.data.blob[i..], '\n');
                     if (idx == 0) {
-                        try search.appendHit(.{ .result = .{
-                            .file = .{
-                                .repo_name = repo.name.?,
-                                .path = path,
-                                .sha = b.sha.text(),
-                                .hit_idx = i,
-                                .line = @truncate(found_line),
-                                .line_count = @truncate(found_line + line_count),
-                                .code = b.data.blob,
-                            },
-                        } }, .{ .filename = .{ .repo = repo.name.?, .path = path } });
+                        const file: Hit.Result.File = .{
+                            .repo_name = repo.name.?,
+                            .path = path,
+                            .sha = b.sha.text(),
+                            .hit_idx = i,
+                            .line = @truncate(found_line),
+                            .line_count = @truncate(found_line + line_count),
+                            .code = b.data.blob,
+                        };
+                        try search.appendHit(
+                            .{ .result = .{ .file = file }, .liveness = .fromFile(&file) },
+                            .{ .filename = .{ .repo = repo.name.?, .path = path } },
+                        );
                     } else {
                         try search.appendMeta(.{ .filename = .{ .repo = repo.name.?, .path = path } });
                     }
