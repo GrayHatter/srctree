@@ -339,6 +339,7 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
     .name(.keenablebot, .deny), // Ignores robots.txt
     .name(.scrybot, .deny),
     .name(.reflectionbot, .deny),
+    .name(.sogou_web_spider, .deny), // Ignores X-Robots-Tag
 
     .custom("AcademicBotRTU", .deny),
     .custom("AhrefsBot", .deny), // selfish seo trash
