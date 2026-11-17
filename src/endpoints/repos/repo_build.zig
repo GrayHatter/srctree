@@ -3,20 +3,38 @@ pub const verse_name = .build;
 pub const verse_router: Router.RouteFn = router;
 
 pub const routes = [_]Router.Match{
-    Router.ROUTE("", status),
+    Router.ROUTE("", list),
+    Router.ROUTE("run", status),
 };
 
-pub const index = status;
-
-const BuildPage = T.Page("build.html");
+pub const index = list;
 
 pub fn router(f: *Frame) Router.RoutingError!Router.BuildFn {
     const rd = RouteData.init(f) orelse return status;
     if (rd.verb != null and rd.verb.? == .commit)
-        return status;
-    return status;
+        return list;
+    return list;
 }
 
+const BuildPage = T.Page("build.html");
+fn list(f: *Frame) Error!void {
+    const rd = RouteData.init(f) orelse return error.ServerFault;
+    _ = rd;
+
+    const meta_head = S.MetaHeadHtml{ .open_graph = .{} };
+    const body_header: S.BodyHeaderHtml = f.template_data.get(S.BodyHeaderHtml).?.*;
+
+    const results: []const S.BuildHtml.Results = &.{};
+
+    var page = BuildPage.init(.{
+        .meta_head = meta_head,
+        .body_header = body_header,
+        .results = results,
+    });
+    try f.sendPage(&page);
+}
+
+const BuildRunPage = T.Page("build_run.html");
 fn status(f: *Frame) Error!void {
     const rd = RouteData.init(f) orelse return error.ServerFault;
 
@@ -44,7 +62,7 @@ fn status(f: *Frame) Error!void {
         },
     };
 
-    var page = BuildPage.init(.{
+    var page = BuildRunPage.init(.{
         .meta_head = meta_head,
         .body_header = body_header,
         .build_output = .safe(build),
