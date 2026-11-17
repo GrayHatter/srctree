@@ -44,7 +44,7 @@ pub fn index(f: *Frame) Error!void {
     if (eql(u8, uri.next() orelse "", "inbox")) return inbox(f);
     const udata = f.request.data.query.validate(SearchReq) catch return error.DataInvalid;
 
-    const query_str = udata.q orelse "";
+    const query_str = udata.q orelse "is:open kind:delta";
     // TODO this comes from the URI so it should be enforced by verse
     for (query_str) |c| switch (c) {
         0...std.ascii.control_code.us => return error.DataInvalid,
