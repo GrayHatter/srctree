@@ -126,11 +126,14 @@ pub fn loadTreeDescend(commit: Commit, baseN: ?[]const u8, repo: *const Repo, a:
             return des;
         } else |err| switch (err) {
             error.CurrentTree => return tree,
-            error.OutOfMemory => return error.OutOfMemory,
-            error.NotATree => return error.NotATree,
-            error.InvalidTreeSha => return error.InvalidTreeSha,
-            error.PathNotFound => return error.PathNotFound,
+            error.Canceled => return error.Canceled,
+            error.CorruptObject => return error.CorruptObject,
             error.InvalidPath => return error.PathNotFound,
+            error.InvalidTreeSha => return error.InvalidTreeSha,
+            error.Io => return error.Io,
+            error.NotATree => return error.NotATree,
+            error.OutOfMemory => return error.OutOfMemory,
+            error.PathNotFound => return error.PathNotFound,
         }
     } else |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,

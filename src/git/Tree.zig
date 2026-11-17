@@ -115,9 +115,12 @@ test checkout {
 }
 
 pub const DescendError = error{
+    Canceled,
+    CorruptObject,
     CurrentTree,
     InvalidPath,
     InvalidTreeSha,
+    Io,
     NotATree,
     OutOfMemory,
     PathNotFound,
@@ -172,11 +175,18 @@ pub fn descendBlob(from: *const Tree, path: []const u8, repo: *const Repo, a: Al
 
         const new_tree = repo.objects.load(Tree, next.sha, a, io) catch |e| switch (e) {
             error.WrongType => {
-                var bl = repo.objects.load(Blob, next.sha, a, io) catch unreachable; // TODO
+                var bl = repo.objects.load(Blob, next.sha, a, io) catch return error.PathNotFound;
                 bl.name = path_itr.path[path_itr.start_index..];
                 return bl;
             },
-            else => unreachable, // TODO
+            error.Io => return error.Io,
+            error.Canceled => return error.Canceled,
+            error.OutOfMemory => return error.OutOfMemory,
+            error.StreamTooLong => return error.OutOfMemory,
+            error.ShaNotFound => return error.CorruptObject,
+            error.Ambiguous => unreachable,
+            error.CorruptObject => return error.CorruptObject,
+            error.ObjectNotFound => return error.PathNotFound,
         };
         errdefer new_tree.raze(a);
 
