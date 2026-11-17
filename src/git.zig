@@ -14,6 +14,8 @@ pub const Sha = @import("git/Sha.zig");
 pub const Tag = @import("git/Tag.zig");
 pub const Tree = @import("git/Tree.zig");
 
+const git = @This();
+
 /// Small Shim to abstract RefName from target
 pub const Ref = union(enum) {
     diff: []const u8,
@@ -126,7 +128,7 @@ pub fn commitishRepo(rev: []const u8, repo: Repo) bool {
     return false;
 }
 
-test {
+test git {
     std.testing.refAllDecls(@This());
     _ = &protocol;
     _ = &Actor;
@@ -196,26 +198,6 @@ test "file" {
     //std.debug.print("{}\n", .{commit});
     try std.testing.expectEqualStrings("fcb6817b0efc397f1525ff7ee375e08703ed17a9", commit.tree.text().sha1[0..]);
     try std.testing.expectEqualStrings("370303630b3fc631a0cb3942860fb6f77446e9c1", commit.sha.text().sha1[0..]);
-}
-
-test "not gpg" {
-    const null_sha = Sha.init("0000000000000000000000000000000000000000");
-    const blob_invalid_0 =
-        \\tree 0000bb21f5276fd4f3611a890d12312312415434
-        \\parent ffffff8bd96b1abaceaa3298374ab082f4239948
-        \\author Some Dude <some@email.com> 1687200000 -0700
-        \\committer Some Dude <some@email.com> 1687200000 -0700
-        \\gpgsig -----BEGIN SSH SIGNATURE-----
-        \\ U1NIU0lHQNTHOUAAADMAAAALc3NoLWVkMjU1MTkAAAAgRa/hEgY+LtKXmU4UizGarF0jm9
-        \\ 1DXrxXaR8FmaEJOEUNTHADZ2l0AAAA45839473AINGEUTIAAABTAAAAC3NzaC1lZETN&/3
-        \\ BBEAQFzdXKXCV2F5ZXWUo46L5MENOTTEOU98367258dsteuhi876234OEU876+OEU876IO
-        \\ 12238aaOEIUvwap+NcCEOEUu9vwQ=
-        \\ -----END SSH SIGNATURE-----
-        \\
-        \\commit message
-    ;
-    const commit = try Commit.init(null_sha, blob_invalid_0);
-    try std.testing.expect(eql(u8, commit.sha.hash.sha1[0..], null_sha.hash.sha1[0..]));
 }
 
 test "toParent" {

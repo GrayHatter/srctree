@@ -6,6 +6,7 @@ tree: Sha,
 parent: [9]?Sha = @splat(null),
 author: Actor,
 committer: Actor,
+extra_header_count: usize = 0,
 
 /// Raw message including the title and body
 message: []const u8,
@@ -28,6 +29,7 @@ pub fn init1(sha: Sha, r: *Reader) !Commit {
     var tree: ?Sha = null;
     var author: ?Actor = null;
     var committer: ?Actor = null;
+    var header_count: usize = 0;
 
     const width: usize = switch (sha.hash) {
         .sha1 => 40,
@@ -56,14 +58,17 @@ pub fn init1(sha: Sha, r: *Reader) !Commit {
             author = try Actor.make(payload);
         } else if (cutPrefix(u8, line, "committer ")) |payload| {
             committer = try Actor.make(payload);
-        } else inline for (&.{ "change-id", "mergetag" }) |other_header| {
-            if (cutPrefix(u8, line, other_header)) |_| {
-                log.debug("unsupported git header: '{s}'\n\t\t'{any}'", .{ other_header, line });
-                break;
-            }
         } else {
-            log.warn("unknown header: {any} '{s}'", .{ line, line });
-            if (comptime debug_mode) return error.UnknownHeader;
+            inline for (&.{ "change-id", "mergetag" }) |other_header| {
+                if (cutPrefix(u8, line, other_header)) |_| {
+                    log.debug("unsupported git header: '{s}'\n\t\t'{any}'", .{ other_header, line });
+                    break;
+                }
+            } else {
+                log.warn("unknown header: {any} '{s}'", .{ line, line });
+                if (comptime debug_mode) return error.UnknownHeader;
+            }
+            header_count += 1;
         }
     } else |_| {}
 
@@ -81,6 +86,7 @@ pub fn init1(sha: Sha, r: *Reader) !Commit {
         .parent = parent,
         .author = author orelse return error.AuthorMissing,
         .committer = committer orelse return error.CommitterMissing,
+        .extra_header_count = header_count,
         .message = message,
         .title = title,
         .body = body,
@@ -384,6 +390,26 @@ test "parse commit" {
     try std.testing.expectEqualStrings("-0700", commit.committer.tzstr);
 }
 
+test "not gpg" {
+    const null_sha = Sha.init("0000000000000000000000000000000000000000");
+    const blob_invalid_0 =
+        \\tree 0000bb21f5276fd4f3611a890d12312312415434
+        \\parent ffffff8bd96b1abaceaa3298374ab082f4239948
+        \\author Some Dude <some@email.com> 1687200000 -0700
+        \\committer Some Dude <some@email.com> 1687200000 -0700
+        \\gpgsig -----BEGIN SSH SIGNATURE-----
+        \\ U1NIU0lHQNTHOUAAADMAAAALc3NoLWVkMjU1MTkAAAAgRa/hEgY+LtKXmU4UizGarF0jm9
+        \\ 1DXrxXaR8FmaEJOEUNTHADZ2l0AAAA45839473AINGEUTIAAABTAAAAC3NzaC1lZETN&/3
+        \\ BBEAQFzdXKXCV2F5ZXWUo46L5MENOTTEOU98367258dsteuhi876234OEU876+OEU876IO
+        \\ 12238aaOEIUvwap+NcCEOEUu9vwQ=
+        \\ -----END SSH SIGNATURE-----
+        \\
+        \\commit message
+    ;
+    const commit = try Commit.init(null_sha, blob_invalid_0);
+    try std.testing.expect(eql(u8, commit.sha.hash.sha1[0..], null_sha.hash.sha1[0..]));
+}
+
 test "fuzz" {
     const Context = struct {
         fn testOne(context: @This(), smth: *std.testing.Smith) anyerror!void {
@@ -434,7 +460,7 @@ test Commiterator {
     }
 }
 
-test {
+test Commit {
     _ = &std.testing.refAllDecls(@This());
 }
 
