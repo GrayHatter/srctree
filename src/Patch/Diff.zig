@@ -338,7 +338,7 @@ pub fn init(r: *Reader) !Diff {
     }
 
     return .{
-        .header = .{ .bytes = header orelse return error.MalformedDiff },
+        .header = .{ .bytes = header orelse return initEmpty(blob) },
         .filename_a = fn_a,
         .filename_b = fn_b,
         .stat = .{
@@ -348,6 +348,24 @@ pub fn init(r: *Reader) !Diff {
         },
         .bytes = blob[0..len],
     };
+}
+
+fn initEmpty(bytes: []const u8) error{MalformedDiff}!Diff {
+    if (cutPrefix(u8, bytes, "diff --git a/")) |cut| {
+        if (findPos(u8, cut, 0, " b/")) |idx| {
+            if (findPos(u8, cut, idx + 1, " b/") != null) {
+                // Future me's problem
+                return error.MalformedDiff;
+            }
+            return .{
+                .bytes = bytes,
+                .header = .{ .bytes = bytes },
+                .filename_a = null,
+                .filename_b = cut[0..idx],
+                .stat = .zero,
+            };
+        } else return error.MalformedDiff;
+    } else return error.MalformedDiff;
 }
 
 pub fn blocksAlloc(diff: *const Diff, a: Allocator) ![]const []const u8 {
@@ -810,12 +828,55 @@ test "deleted file" {
     }, diff);
 }
 
+test "new blank" {
+    const patch =
+        \\diff --git a/src/events.zig b/src/events.zig
+        \\new file mode 100644
+        \\index 0000000..c384b03
+        \\--- /dev/null
+        \\+++ b/src/events.zig
+        \\@@ -0,0 +1,5 @@
+        \\+pub const Event = enum {
+        \\+    repo_push,
+        \\+    new_comment,
+        \\+    new_comment_system,
+        \\+};
+        \\diff --git a/src/smtp.zig b/src/smtp.zig
+        \\new file mode 100644
+        \\index 0000000..e69de29
+        \\--
+        \\2.56.0
+        \\
+    ;
+
+    var r: Reader = .fixed(patch);
+    const diff = try init(&r);
+
+    try std.testing.expectEqualDeep(Diff{
+        .bytes = patch[0..229],
+        .header = .{ .bytes = patch[0..124] },
+        .filename_a = null,
+        .filename_b = "src/events.zig",
+        .stat = .{ .additions = 5, .deletions = 0, .total = 5 },
+    }, diff);
+
+    const diff2 = try init(&r);
+    try std.testing.expectEqualDeep(Diff{
+        .bytes = patch[229..][0..95],
+        .header = .{ .bytes = patch[229..][0..95] },
+        .filename_a = null,
+        .filename_b = "src/smtp.zig",
+        .stat = .zero,
+    }, diff2);
+}
+
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Reader = Io.Reader;
 const count = std.mem.count;
 const startsWith = std.mem.startsWith;
+const cutPrefix = std.mem.cutPrefix;
 const endsWith = std.mem.endsWith;
 const assert = std.debug.assert;
 const eql = std.mem.eql;
