@@ -39,11 +39,11 @@ fn repoSearch(f: *Frame, count: u32) Router.Error!void {
     var page: SearchHtml = .init(.{
         .meta_head = .{ .open_graph = .{} },
         .body_header = body_header,
-        .result_count = files.len,
-        .checked_count = files.len,
         .search = .abx(udata.q orelse &.{}),
         .search_results = &.{},
         .search_meta = .{
+            .result_count = files.len,
+            .checked_count = files.len,
             .repos = &.{},
             .commits = commits,
             .files = files,

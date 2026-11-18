@@ -114,12 +114,12 @@ fn errorPage(f: *Frame, search_str: []const u8, err: []const u8) Error!void {
     var page: SearchHtml = .init(.{
         .meta_head = .{ .open_graph = .{} },
         .body_header = body_header,
-        .result_count = 0,
-        .checked_count = 0,
         .search = .abx(search_str),
         .error_string = .{ .string = .safe(err) },
         .search_results = &.{},
         .search_meta = .{
+            .result_count = 0,
+            .checked_count = 0,
             .repos = &.{},
             .files = &.{},
             .deltas = &.{},
@@ -233,11 +233,11 @@ pub fn custom(f: *Frame, query_str: []const u8) Error!void {
             )),
         } },
         .body_header = body_header,
-        .result_count = search.hits.items.len,
-        .checked_count = search.meta.checked,
         .search = .abx(query_str),
         .search_results = results.items,
         .search_meta = if (!show_meta) null else .{
+            .result_count = search.hits.items.len,
+            .checked_count = search.meta.checked,
             .repos = repos.items,
             .deltas = deltas.items,
             .commits = &.{},
