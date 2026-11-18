@@ -353,11 +353,11 @@ test format {
 }
 
 pub fn fromActor(actor: Actor) !DateTime {
-    return .fromEpochTzStr(actor.timestamp, actor.tzstr);
+    return .fromEpochTz(try actor.time(), @fromBackingInt(try actor.timeOffset()));
 }
 
 pub fn fromActorAdj(actor: Actor) !i96 {
-    return (try fromEpochTzStr(actor.timestamp, actor.tzstr)).tzAdjusted();
+    return (try fromActor(actor)).tzAdjusted();
 }
 
 test "now" {

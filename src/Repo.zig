@@ -171,9 +171,9 @@ pub const Sort = struct {
                     Git.Tag.sortNewest(&tags_left);
                     Git.Tag.sortNewest(&tags_right);
 
-                    if (tags_left.items[0].tagger.timestamp == tags_right.items[0].tagger.timestamp)
+                    if (tags_left.items[0].tagger.time() catch 0 == tags_right.items[0].tagger.time() catch 0)
                         return commitSorter(ctx, l, r);
-                    return tags_right.items[0].tagger.timestamp > tags_left.items[0].tagger.timestamp;
+                    return tags_right.items[0].tagger.time() catch 0 > tags_left.items[0].tagger.time() catch 0;
                     //} else return false;
                 } else return true;
             },
@@ -210,7 +210,8 @@ pub const Sort = struct {
         defer lc.raze(ctx.alloc);
         var rc = r.git.HEAD(ctx.alloc, ctx.io) catch return false;
         defer rc.raze(ctx.alloc);
-        return sorter({}, lc.committer.timestr, rc.committer.timestr);
+        // TODO return sorter({}, lc.committer.timestr, rc.committer.timestr);
+        return lc.committer.time() catch 0 < rc.committer.time() catch 0;
     }
 
     fn sorter(_: void, l: []const u8, r: []const u8) bool {

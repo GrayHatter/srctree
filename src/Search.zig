@@ -864,7 +864,7 @@ pub fn searchCommits(search: *Search, _: void, io: Io) !void {
         while (itr.next(search.alloc, io) catch null) |cmt| {
             log.debug("commit {f}", .{cmt.sha.text()});
             if (search.quota == 0) return;
-            if (cmt.committer.timestamp < max) continue :next_repo;
+            if (cmt.committer.time() catch unreachable < max) continue :next_repo;
             var matching: bool = true;
             var owner: ?bool = null;
             for (search.rules.items) |r| {
@@ -877,9 +877,9 @@ pub fn searchCommits(search: *Search, _: void, io: Io) !void {
                         }
                     },
                     .owner => |own| if (owner == null or !owner.?) {
-                        if (find(u8, cmt.author.name, own)) |_| {
+                        if (find(u8, cmt.author.name(), own)) |_| {
                             owner = true;
-                        } else if (find(u8, cmt.committer.name, own)) |_| {
+                        } else if (find(u8, cmt.committer.name(), own)) |_| {
                             owner = true;
                         } else owner = false;
                     },

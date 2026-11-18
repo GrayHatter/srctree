@@ -28,7 +28,7 @@ pub fn tree(ctx: *Frame, rd: RouteData, repo: *Git.Repo, files: *Git.Tree) Route
 
     const branch_count = repo.refs.count();
     const commit_slug = std.mem.trim(u8, c.title[0..@min(c.title.len, 50)], " \n");
-    const commit_time = try ctx.alloc.print("{f}", .{Humanize.unix(c.committer.timestamp, now)});
+    const commit_time = try ctx.alloc.print("{f}", .{Humanize.unix(c.committer.time() catch unreachable, now)});
     const commit_text = c.sha.text();
     const commit_hex = commit_text.slice();
     const commit_hex_short = commit_hex[0..8];

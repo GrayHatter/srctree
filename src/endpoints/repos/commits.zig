@@ -94,7 +94,7 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
         .href = .safe(try f.alloc.print("{f}", .{std.fmt.alt(up, .formatLink)})),
     } else null;
 
-    const human_time = Humanize.unix(current.author.timestamp, now);
+    const human_time = Humanize.unix(current.author.time() catch unreachable, now);
 
     const page_title = try f.alloc.print("{f} - [{s}] committed to {s} about {f} - srctree", .{
         abx.Html{ .text = current.title },
@@ -105,7 +105,7 @@ fn commitHtml(f: *Frame, sha: []const u8, repo_name: []const u8, repo: git.Repo)
 
     const diffstat = patch.patchStat();
     const og_title = try f.alloc.print("Commit by {s}: changed {} file{s} {f} [+{} -{}]", .{
-        try f.alloc.print("{f}", .{abx.Html{ .text = current.author.name }}),
+        try f.alloc.print("{f}", .{abx.Html.abx(current.author.name())}),
         diffstat.files,
         if (diffstat.files > 1) "s" else "",
         human_time,
@@ -218,7 +218,7 @@ pub fn commitCtx(c: Commit, repo: []const u8, a: Allocator, io: Io) !S.CommitHtm
     };
     const sha = try a.dupe(u8, c.sha.text().slice());
     return .{
-        .author = .abx(c.author.name),
+        .author = .abx(c.author.name()),
         .parents = try commitCtxParents(c, repo, a),
         .repo = .abx(repo),
         .sha = .safe(sha),
@@ -242,10 +242,10 @@ fn commitVerse(a: Allocator, c: Commit, repo_name: []const u8, include_email: bo
         }
     }
     const ws = " \t\n";
-    const date = Datetime.fromEpoch(c.author.timestamp);
+    const date = Datetime.fromEpoch(c.author.time() catch unreachable);
 
     const email = if (!include_email) "" else try a.print("{f}", .{
-        abx.Html{ .text = trim(u8, c.author.email, ws) },
+        abx.Html{ .text = trim(u8, c.author.email(), ws) },
     });
 
     return .{
@@ -256,7 +256,7 @@ fn commitVerse(a: Allocator, c: Commit, repo_name: []const u8, include_email: bo
             .pre = .safe("by "),
             .link_root = if (include_email) .safe("/user?user=") else .safe(""),
             .link_target = .abx(email),
-            .name = .abx(trim(u8, c.author.name, ws)),
+            .name = .abx(trim(u8, c.author.name(), ws)),
         },
         .day = .safe(try a.print("{f}", .{std.fmt.alt(date, .format)})),
         .weekday = .safe(date.weekdaySlice()),

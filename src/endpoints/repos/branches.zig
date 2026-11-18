@@ -82,8 +82,8 @@ const SortCtx = struct {
 pub fn sort(ctx: SortCtx, l: Git.Branch, r: Git.Branch) bool {
     const lc: Git.Commit = l.toCommit(ctx.repo, ctx.a, ctx.io) catch return false;
     const rc: Git.Commit = r.toCommit(ctx.repo, ctx.a, ctx.io) catch return false;
-    const ltime = lc.committer.timestamp;
-    const rtime = rc.committer.timestamp;
+    const ltime = lc.committer.time() catch 0;
+    const rtime = rc.committer.time() catch 0;
     if (ltime == rtime) return (l.name.len < r.name.len);
     return ltime > rtime;
 }

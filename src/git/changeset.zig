@@ -20,7 +20,7 @@ pub fn init(a: Allocator, name: []const u8, commit: *const Commit) error{OutOfMe
         .sha = commit.sha,
         .name = try a.dupe(u8, name),
         .title = try a.dupe(u8, trim(u8, commit.title, " \n")),
-        .timestamp = commit.committer.timestamp,
+        .timestamp = commit.committer.time() catch unreachable,
     };
 }
 

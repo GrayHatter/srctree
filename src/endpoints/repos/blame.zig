@@ -49,7 +49,7 @@ pub fn blame(f: *Frame) Router.Error!void {
     if (count == 0) return error.InvalidURI;
     const tsblocks = f.alloc.alloc(i64, count) catch return error.Unknown;
     for (tsblocks, map.values()) |*dst, src| {
-        dst.* = src.committer.timestamp;
+        dst.* = src.committer.time() catch unreachable;
     }
     std.mem.sort(i64, tsblocks, {}, intSort);
     const min: usize = @abs(tsblocks[tsblocks.len -| 1]);
@@ -57,7 +57,7 @@ pub fn blame(f: *Frame) Router.Error!void {
     const range = @max(1, (max - min) / (style_blocks.len -| 1));
 
     for (map.values()) |*dst| {
-        const block = (@abs(dst.committer.timestamp) - min) / range;
+        const block = (@abs(dst.committer.time() catch unreachable) - min) / range;
         dst.age_block = @truncate(style_blocks.len - 1 - block);
     }
 
@@ -120,7 +120,7 @@ fn wrapLineNumbersBlame(
         const skip = src.sha.eql(prev_sha);
         if (!skip) prev_sha = src.sha;
         const bcommit = map.get(src.sha) orelse unreachable;
-        const email = if (!include_email) "" else try a.print("{f}", .{Abx.Html{ .text = bcommit.author.email }});
+        const email = if (!include_email) "" else try a.print("{f}", .{Abx.Html{ .text = bcommit.author.email() }});
         sha.* = src.sha.text().slice()[0..8].*; // FIXME
         const parent_sha: ?Git.Sha = if (bcommit.parent) |bp| .init(bp) else null;
         blame_line.* = .{
@@ -134,11 +134,11 @@ fn wrapLineNumbersBlame(
                 null,
             .time_style = .safe(style_blocks[bcommit.age_block]),
             .author_email = .{
-                .author = .abx(if (skip) &.{} else bcommit.author.name),
+                .author = .abx(if (skip) &.{} else bcommit.author.name()),
                 .email = .abx(email),
             },
             .m_sha = .safe(if (skip) &.{} else sha),
-            .time = .safe(if (skip) &.{} else try Humanize.unix(bcommit.author.timestamp, now).printAlloc(a)),
+            .time = .safe(if (skip) &.{} else try Humanize.unix(bcommit.author.time() catch unreachable, now).printAlloc(a)),
         };
     }
     return b_lines;
@@ -222,22 +222,15 @@ fn parseBlame(a: Allocator, blame_txt: []const u8) !struct { BlameMap, []BlameLi
                 .parent = parent,
                 .title = title orelse return error.UnexpectedEndOfBlame,
                 .filename = filename orelse return error.UnexpectedEndOfBlame,
-                .author = .{
-                    .name = author_name orelse return error.BlameAuthorIncomplete,
-                    .email = Git.Actor.trimEmail(author_email orelse return error.BlameAuthorIncomplete),
-                    .timestr = "",
-                    .tzstr = "",
-                    .timestamp = author_ts orelse return error.BlameAuthorIncomplete,
-                    .tz = author_tz,
-                },
-                .committer = .{
-                    .name = author_name orelse return error.BlameCommitterIncomplete,
-                    .email = Git.Actor.trimEmail(author_name orelse return error.BlameCommitterIncomplete),
-                    .timestr = "",
-                    .tzstr = "",
-                    .timestamp = author_ts orelse return error.BlameCommitterIncomplete,
-                    .tz = author_tz,
-                },
+                // TODO FIXME
+                .author = try .take(@ptrCast(try a.print("{s} {s} 0 0000", .{
+                    author_name orelse return error.BlameAuthorIncomplete,
+                    author_email orelse return error.BlameAuthorIncomplete,
+                }))),
+                .committer = try .take(@ptrCast(try a.print("{s} {s} 0 0000", .{
+                    committer_name orelse return error.BlameAuthorIncomplete,
+                    committer_email orelse return error.BlameAuthorIncomplete,
+                }))),
             };
         } else {
             blm.line = in_lines.next().?[1..];

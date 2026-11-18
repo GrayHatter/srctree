@@ -253,7 +253,7 @@ fn svgPoints(repo: *const Repo, head: *const Git.Commit, arena: Allocator, io: I
         const first = now.addDuration(.fromSeconds(-86400 * 7));
         defer now = first;
         const week: *u16 = &heat[r_idx];
-        while (commit.committer.timestamp > first.toSeconds()) {
+        while (commit.committer.time() catch unreachable > first.toSeconds()) {
             commit = commit.toParent(0, &repo.git, arena, io) catch break;
             week.* +|= 1;
         }
@@ -315,7 +315,7 @@ fn repoBlock(name: []const u8, repo: *Repo, a: Allocator, io: Io) !S.ReposHtml.R
         defer cmt.raze(a);
         sha = cmt.sha;
         const committer = cmt.committer;
-        updated = try a.print("{f}", .{Humanize.unix(committer.timestamp, now)});
+        updated = try a.print("{f}", .{Humanize.unix(committer.time() catch unreachable, now)});
     } else |_| {}
 
     var tag_list: std.ArrayList(Git.Tag) = .empty;
@@ -343,7 +343,7 @@ fn repoBlock(name: []const u8, repo: *Repo, a: Allocator, io: Io) !S.ReposHtml.R
         tag = .{
             .tag = .abx(try a.dupe(u8, tag_list.items[0].name)),
             .updated = .safe(
-                try a.print("tagged {f}", .{Humanize.unix(tag_list.items[0].tagger.timestamp, now)}),
+                try a.print("tagged {f}", .{Humanize.unix(tag_list.items[0].tagger.time() catch unreachable, now)}),
             ),
         };
     }

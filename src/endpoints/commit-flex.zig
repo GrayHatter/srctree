@@ -74,7 +74,12 @@ const Journal = struct {
             .name = try a.dupe(u8, repo.name orelse ""),
             .repo = repo.git,
             // WARN &bug
-            .iterator = .init(undefined, .chronological, &repo.git),
+            .iterator = .{
+                .head = undefined,
+                .strat = .chronological,
+                .repo = &repo.git,
+                .now = @intCast(j.now.timestamp),
+            },
         });
     }
 
@@ -112,10 +117,10 @@ const Journal = struct {
         while (head) |commit| : (head = itr.next(a, io) catch null) {
             const commit_time: i96 = (try DateTime.fromActor(commit.author)).tzAdjusted();
             if (commit_time < until) break;
-            if (eql(u8, j.email, commit.author.email)) {
+            if (eql(u8, j.email, commit.author.email())) {
                 const ws = " \t\n";
                 try j.scribe.append(a, .{
-                    .name = try a.dupe(u8, trim(u8, commit.author.name, ws)),
+                    .name = try a.dupe(u8, trim(u8, commit.author.name(), ws)),
                     .title = try a.dupe(u8, trim(u8, commit.title, ws)),
                     .body = try a.dupe(u8, trim(u8, commit.body, ws)),
                     .date = .fromEpoch(commit_time),
@@ -182,10 +187,10 @@ const Journal = struct {
         var head: ?Git.Commit = try jrepo.repo.HEAD(a, io);
         var itr: Git.Commit.Commiterator = .init(head.?, .chronological, &jrepo.repo);
         while (head) |commit| : (head = itr.next(a, io) catch null) {
-            if (@max(commit.author.timestamp, commit.committer.timestamp) < until)
+            if (@max(commit.author.time() catch 0, commit.committer.time() catch 0) < until)
                 return;
 
-            if (eql(u8, j.email, commit.author.email)) {
+            if (eql(u8, j.email, commit.author.email())) {
                 const commit_time: i96 = (try DateTime.fromActor(commit.author)).tzAdjusted();
 
                 const commit_offset: i96 = commit_time - until;
@@ -266,7 +271,7 @@ const Journal = struct {
                 if (search_count > max_depth) return false;
                 search_count += 1;
                 if (current_ts >= after) {
-                    if (!eql(u8, j.email, item.author.email)) continue;
+                    if (!eql(u8, j.email, item.author.email())) continue;
                     j.streak_last = current_ts;
                     return true;
                 }

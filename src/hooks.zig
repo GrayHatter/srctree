@@ -299,7 +299,7 @@ pub fn procReceive(in: *Reader, out: *Writer, env: *const Env, a: Allocator, io:
                 if (cutPrefix(u8, ref, "diffs/")) |base| {
                     if (eql(u8, base, "new")) {
                         const cmt: git.Commit = try repo.load(git.Commit, pr.new, a, io);
-                        const user = cmt.committer.name;
+                        const user = cmt.committer.name();
                         if (!env.authenticated) {
                             const head = try repo.HEAD(a, io);
                             if (!head.sha.eql(cmt.parent[0].?)) {

@@ -20,10 +20,10 @@ const Commit = @This();
 
 pub fn init(sha: Sha, data: []const u8) !Commit {
     var r: Reader = .fixed(data);
-    return init1(sha, &r);
+    return take(sha, &r);
 }
 
-pub fn init1(sha: Sha, r: *Reader) !Commit {
+pub fn take(sha: Sha, r: *Reader) !Commit {
     var p_idx: usize = 0;
     var parent: [9]?Sha = @splat(null);
     var tree: ?Sha = null;
@@ -54,10 +54,10 @@ pub fn init1(sha: Sha, r: *Reader) !Commit {
             if (p_idx >= parent.len) return error.TooManyParents;
             parent[p_idx] = .init(payload[0..width]);
             p_idx += 1;
-        } else if (cutPrefix(u8, line, "author ")) |payload| {
-            author = try Actor.make(payload);
-        } else if (cutPrefix(u8, line, "committer ")) |payload| {
-            committer = try Actor.make(payload);
+        } else if (cutPrefix(u8, line, "author ")) |athr| {
+            author = try .take(@ptrCast(athr));
+        } else if (cutPrefix(u8, line, "committer ")) |cmtr| {
+            committer = try .take(@ptrCast(cmtr));
         } else {
             inline for (&.{ "change-id", "mergetag" }) |other_header| {
                 if (cutPrefix(u8, line, other_header)) |_| {
@@ -213,7 +213,7 @@ pub const Commiterator = struct {
             .head = c,
             .strat = s,
             .repo = repo,
-            .now = c.committer.timestamp,
+            .now = c.committer.time() catch unreachable,
         };
     }
 
@@ -248,12 +248,12 @@ pub const Commiterator = struct {
         };
 
         switch (itr.strat) {
-            .chronological => itr.now = itr.head.committer.timestamp,
+            .chronological => itr.now = itr.head.committer.time() catch unreachable,
             .main_branch,
             .linear,
             .interleave,
             .branch_error,
-            => itr.now = itr.head.author.timestamp,
+            => itr.now = itr.head.author.time() catch unreachable,
         }
 
         return cmt;
@@ -320,9 +320,9 @@ pub const Commiterator = struct {
         var idx: usize = 0;
 
         for (itr.hold.items, 0..) |item, i| {
-            if (item.author.timestamp >= now) {
+            if (item.author.time() catch 0 >= now) {
                 idx = i;
-                now = item.author.timestamp;
+                now = item.author.time() catch unreachable;
             }
         }
         itr.head = itr.hold.swapRemove(idx);
@@ -345,18 +345,20 @@ pub const Commiterator = struct {
         var r_parent = try right.toParent(0, itr.repo, a, io);
         defer r_parent.raze(a);
         while (true) {
-            if (l_parent.committer.timestamp == r_parent.committer.timestamp) {
+            const l_time = l_parent.committer.time() catch 0;
+            const r_time = r_parent.committer.time() catch 0;
+            if (l_time == r_time) {
                 if (l_parent.sha.eql(r_parent.sha)) {
                     log.debug("common for {f} and {f} is {f}", .{ left.sha.text(), right.sha.text(), l_parent.sha.text() });
                     return l_parent.sha;
                 } else {
                     @panic("not implemented");
                 }
-            } else if (l_parent.committer.timestamp > r_parent.committer.timestamp) {
+            } else if (l_time > r_time) {
                 const old = l_parent;
                 defer old.raze(a);
                 l_parent = try l_parent.toParent(0, itr.repo, a, io);
-            } else if (l_parent.committer.timestamp < r_parent.committer.timestamp) {
+            } else if (l_time < r_time) {
                 const old = r_parent;
                 defer old.raze(a);
                 r_parent = try r_parent.toParent(0, itr.repo, a, io);
@@ -380,14 +382,14 @@ test "parse commit" {
     const parents: [9]?Sha = .{ Sha.init("ac7bc0f8c6d88e2595d6147f79d88b91476acdde"), null, null, null, null, null, null, null, null };
     try std.testing.expectEqualSlices(?Sha, &parents, &commit.parent);
     try std.testing.expectEqual(Sha.init("863dce25c7370ca052f0efddd1e3aa73569fb37b"), commit.tree);
-    try std.testing.expectEqualStrings("Gregory Mullen", commit.author.name);
-    try std.testing.expectEqualStrings("github@gr.ht", commit.author.email);
-    try std.testing.expectEqual(1747760721, commit.author.timestamp);
-    try std.testing.expectEqualStrings("-0700", commit.author.tzstr);
-    try std.testing.expectEqualStrings("Gregory Mullen", commit.committer.name);
-    try std.testing.expectEqualStrings("github@gr.ht", commit.committer.email);
-    try std.testing.expectEqual(1747760721, commit.committer.timestamp);
-    try std.testing.expectEqualStrings("-0700", commit.committer.tzstr);
+    try std.testing.expectEqualStrings("Gregory Mullen", commit.author.name());
+    try std.testing.expectEqualStrings("github@gr.ht", commit.author.email());
+    try std.testing.expectEqual(1747760721, commit.author.time() catch 0);
+    try std.testing.expectEqual(-25200, commit.author.timeOffset() catch 0);
+    try std.testing.expectEqualStrings("Gregory Mullen", commit.committer.name());
+    try std.testing.expectEqualStrings("github@gr.ht", commit.committer.email());
+    try std.testing.expectEqual(1747760721, commit.committer.time() catch 0);
+    try std.testing.expectEqual(-25200, commit.committer.timeOffset() catch 0);
 }
 
 test "not gpg" {
