@@ -310,25 +310,32 @@ pub fn init(r: *Reader) !Diff {
             };
         }
 
-        defer len += line.len + 1;
-
-        if (header == null and startsWith(u8, line, "--- ")) {
-            if (startsWith(u8, line, "--- a/")) fn_a = line[6..];
-            r.toss(line.len + 1);
-            continue;
-        }
-        if (header == null and startsWith(u8, line, "+++ ")) {
-            if (startsWith(u8, line, "+++ b/")) fn_b = line[6..];
-            r.toss(line.len + 1);
-            continue;
-        }
-        if (line.len > 0) switch (line[0]) {
-            '@' => if (header == null) {
+        if (header == null) {
+            if (cutPrefix(u8, line, "--- a/")) |name| {
+                fn_a = name;
+            } else if (cutPrefix(u8, line, "+++ b/")) |name| {
+                fn_b = name;
+            } else if (cutPrefix(u8, line, "literal ")) |size| {
+                _ = size;
+                header = blob[0 .. len + line.len + 1];
+            } else if (cutPrefix(u8, line, "Binary files")) |size| {
+                _ = size;
+                header = blob[0 .. len + line.len + 1];
+            } else if (startsWith(u8, line, "@@ ")) {
                 header = blob[0..len];
-            },
+                continue;
+            }
+            len += line.len + 1;
+            r.toss(line.len + 1);
+            continue;
+        }
+        defer len += line.len + 1;
+        if (line.len > 0) switch (line[0]) {
+            '@' => {},
             '+' => add += 1,
             '-' => del += 1,
             ' ' => {},
+            'z' => {}, // TODO binary patch support
             else => {},
         };
         r.toss(line.len + 1);
