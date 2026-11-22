@@ -32,38 +32,13 @@ fn notFound(f: *Frame) Router.Error!void {
     f.sendPage(&page) catch unreachable;
 }
 
-var ip_addr: ?[]const u8 = null;
-
 fn debug4zz(f: *Frame) Router.Error!void {
-    if (ip_addr != null) {
-        const html =
-            \\<!DOCTYPE html>
-            \\<html>
-            \\  <head>
-            \\    <title>Verse Bounce</title>
-            \\    <meta http-equiv="Refresh" content="0;url=/" />
-            \\    <link href="/static/main.css" rel="stylesheet">
-            \\  </head>
-            \\  <body>
-            \\  </body>
-            \\</html>
-            \\
-        ;
-        return try f.sendHTML(.see_other, html);
-    }
-    ip_addr = &.{};
-
     const html =
-        \\<!DOCTYPE html>
-        \\<html>
-        \\  <head>
-        \\    <title>Verse Bounce</title>
-        \\    <meta http-equiv="Refresh" content=0 />
-        \\    <link href="/static/main.css" rel="stylesheet">
-        \\  </head>
-        \\  <body>
-        \\  </body>
-        \\</html>
+        \\<!DOCTYPE html><html><head>
+        \\<title>Verse Bounce</title>
+        \\<meta http-equiv="Refresh" content=0 />
+        \\<link href="/static/main.css" rel="stylesheet">
+        \\</head><body></body></html>
         \\
     ;
     try f.sendHTML(.bad_request, html);
@@ -209,6 +184,7 @@ inline fn browserRequest(f: *Frame, ua: *const verse.Request.UserAgent) ?BuildFn
         ,
         \\"Chromium";v="154", "Google Chrome";v="154", "Not A(Brand";v="99"
         ,
+        \\"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"
     };
     inline for (bads) |bad| {
         if (f.request.headers.getCustomValue("HTTP_SEC_CH_UA") catch null) |val| {
@@ -226,6 +202,10 @@ inline fn browserRequest(f: *Frame, ua: *const verse.Request.UserAgent) ?BuildFn
     }
 
     f.dumpDebugData(.verbose);
+    if (f.seen.count == 0) {
+        return debug4zz;
+    }
+
     return null;
 }
 
@@ -271,6 +251,7 @@ fn trafficFilter(fr: *Frame) ?BuildFn {
 fn builder(fr: *Frame, call: BuildFn) void {
     fr.downstream.phase = .{ .responding = .new };
 
+    std.debug.print("seen: {}\n", .{fr.seen});
     if (trafficFilter(fr)) |resol| {
         return resol(fr) catch {};
     }
