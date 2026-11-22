@@ -321,28 +321,28 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
     .name(.scrybot, .deny),
     .name(.reflectionbot, .deny),
     .name(.sogou_web_spider, .deny), // Ignores X-Robots-Tag
+    .name(.crolbot, .deny), // AI slop
+    .name(.ahrefsbot, .deny), // selfish seo trash
+    .name(.amazonbot, .deny), // aggressive, malicious
+    .name(.amzn_user, .deny), // malicious
+    .name(.backlinksextendedbot, .deny), // selfish bot
+    .name(.bytespider, .deny), // aggressive, selfish
+    .name(.ccbot, .deny), // One day I'll learn to not assume good faith
+    .name(.dataforseobot, .deny), // selfish bot
+    .name(.exasearchbot, .deny),
+    .name(.keenable_user, .deny), // Ignores robots.txt
+    .name(.keenablebot, .deny), // We can talk after you fix your site
+    .name(.mj12bot, .deny), // selfish seo trash
+    .name(.oai_searchbot, .deny), // Plagiarism bot
+    .name(.perplexitybot, .deny),
+    .name(.siteauditbot, .deny), // selfish bot
+    .name(.sleepbot, .deny), // Non-responsive to emails
+    .name(.zoominfobot, .deny), // selfish bot
+    .name(.barkrowler, .deny), // selfish bot
+    .name(.dotbot, .deny), // selfish seo trash
 
+    .name(.dxxsearch, .deny), // if you run a bot like this, eat a dick!
     .custom("AcademicBotRTU", .deny),
-    .custom("AhrefsBot", .deny), // selfish seo trash
-    .custom("Amazonbot", .deny), // aggressive, malicious
-    .custom("Amzn-User", .deny), // malicious
-    .custom("BacklinksExtendedBot", .deny), // selfish bot
-    .custom("Bytespider", .deny), // aggressive, selfish
-    .custom("CCBot", .deny), // One day I'll learn to not assume good faith
-    .custom("DataForSeoBot", .deny), // selfish bot
-    .custom("ExaSearchBot", .deny),
-    .custom("Keenable-User", .deny), // Ignores robots.txt
-    .custom("KeenableBot", .deny), // We can talk after you fix your site
-    .custom("MJ12bot", .deny), // selfish seo trash
-    .custom("OAI-SearchBot", .deny), // Plagiarism bot
-    .custom("PerplexityBot", .deny),
-    .custom("SiteAuditBot", .deny), // selfish bot
-    .custom("SleepBot", .deny), // Non-responsive to emails
-    .custom("Zoominfobot", .deny), // selfish bot
-    .custom("barkrowler", .deny), // selfish bot
-    .custom("dotbot", .deny), // selfish seo trash
-
-    .custom("DXXSearch", .deny), // if you run a bot like this, eat a dick!
 },
     // you can blame bingbot for ref/*/(tree|blob)
     .{ .default_answer = .allow });
