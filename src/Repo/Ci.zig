@@ -1,12 +1,13 @@
 /// Aligned to Git.Repo for @fieldParentPtr
-enabled: bool align(8) = false,
-zon_conf: ?CiZon = null,
-zon_arena: ?std.heap.ArenaAllocator = null,
-conf_bytes: [:0]const u8 = &.{},
+enabled: ?Steps = null,
 working_dir: ?Io.Dir = null,
 source: Source = undefined,
 cache: Cache = .{},
 artifacts: Artifacts = .{},
+
+comptime {
+    std.debug.assert(@alignOf(Ci) == 8);
+}
 
 const Ci = @This();
 
@@ -38,15 +39,35 @@ pub const RunResults = union(enum) {
     }
 };
 
+pub const Builders = enum {
+    zig,
+    ffs,
+};
+
+pub const Steps = union(Builders) {
+    zig: CiZon.SrctreeZon,
+    ffs: FfsCi,
+
+    pub const zig_empty: Steps = .{
+        .zig = .empty,
+    };
+};
+
+pub const FfsCi = struct {
+    pub const empty: FfsCi = .{};
+};
+
 pub const CiZon = struct {
-    srctree: ?SrctreeZon,
+    srctree: ?SrctreeZon = null,
 
     pub const SrctreeZon = struct {
-        ci: ?[]const u8 = null,
+        artifacts: ?[]const u8 = null,
+        tests: ?[]const u8 = null,
         docs: ?[]const u8 = null,
 
         pub const empty: SrctreeZon = .{
-            .ci = null,
+            .artifacts = null,
+            .tests = null,
             .docs = null,
         };
     };
@@ -58,8 +79,7 @@ pub const CiZon = struct {
 
 pub fn status(ci: *Ci, a: Allocator, io: Io) !bool {
     const repo: *Repo = @fieldParentPtr("ci", ci);
-    ci.zon_arena = .init(a);
-    ci.enabled = false;
+    ci.enabled = null;
     const commit = try repo.git.HEAD(a, io); // empty or broken repo
     defer commit.raze(a);
 
@@ -74,27 +94,40 @@ pub fn status(ci: *Ci, a: Allocator, io: Io) !bool {
     while (itr.next()) |next| {
         if (eql(u8, next.name, "build.zig.zon")) {
             const blob = try repo.git.objects.load(git.Blob, next.sha, a, io);
+            defer blob.raze(a);
+            const zl: []const u8 = &.{};
             if (find(u8, blob.data.blob, ".srctree =")) |_| {
-                defer blob.raze(a);
-                ci.conf_bytes = try a.dupeSentinel(u8, blob.data.blob, 0);
+                var arena: std.heap.ArenaAllocator = .init(a);
+                defer arena.deinit();
+                const aa = arena.allocator();
+                const bytes = try aa.dupeSentinel(u8, blob.data.blob, 0);
                 var diag: std.zon.parse.Diagnostics = .{ .errors = &.{} };
-                ci.zon_conf = std.zon.parse.fromSlice(CiZon, .{
+                if (std.zon.parse.fromSlice(CiZon, .{
                     .gpa = a,
-                    .arena = ci.zon_arena.?.allocator(),
-                    .source = ci.conf_bytes,
+                    .arena = aa,
+                    .source = bytes,
                     .diagnostics = &diag,
                     .ignore_unknown_fields = true,
-                }) catch |err| {
+                })) |zon| {
+                    if (zon.srctree) |st| {
+                        ci.enabled = .{
+                            .zig = .{
+                                .artifacts = if ((st.artifacts orelse zl).len > 0) &.{} else null,
+                                .tests = if ((st.tests orelse zl).len > 0) &.{} else null,
+                                .docs = if ((st.docs orelse zl).len > 0) &.{} else null,
+                            },
+                        };
+                    }
+                } else |err| {
                     log.err("unable to parse zon {}", .{err});
                     return false;
-                };
+                }
 
-                ci.enabled = true;
-                return ci.enabled;
+                return ci.enabled != null;
             } else return false;
         }
     }
-    return ci.enabled;
+    return ci.enabled != null;
 }
 
 pub fn prepare(ci: *Ci, io: Io) !void {
@@ -115,7 +148,7 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
 
     if (types.CI.open(repo.name.?, commit.sha, a, io)) |saved| {
         return .{ .saved = saved };
-    } else |_| if (!ci.enabled) return error.Disabled;
+    } else |_| if (ci.enabled == null) return error.Disabled;
 
     var start: Io.Timestamp = Io.Clock.awake.now(io);
     var lap: Io.Timestamp = Io.Clock.awake.now(io);
@@ -150,8 +183,9 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
     lap = Io.Clock.awake.now(io);
 
     try ci.artifacts.init(ci.source.dir, commit.sha, a, io);
-    _ = ci.artifacts.saveAll(a, io) catch |e| {
-        log.err("artifacts saveAll failed {}", .{e});
+    _ = ci.artifacts.saveAll(a, io) catch |e| switch (e) {
+        error.Disabled => log.warn("artifacts saveAll skipped {}", .{e}),
+        else => log.err("artifacts saveAll failed {}", .{e}),
     };
     log.info(
         "artifacts saved {} ({})",
@@ -161,13 +195,8 @@ pub fn run(ci: *Ci, commit: *const git.Commit, a: Allocator, io: Io) !RunResults
     return rr;
 }
 
-pub fn raze(ci: *Ci, a: Allocator, io: Io) void {
+pub fn raze(ci: *Ci, _: Allocator, io: Io) void {
     if (ci.working_dir) |*wd| wd.close(io);
-    if (ci.conf_bytes.len > 0) a.free(ci.conf_bytes);
-    if (ci.zon_arena) |arena| {
-        arena.deinit();
-        ci.zon_conf = null;
-    }
 }
 
 pub const Artifacts = struct {
@@ -193,7 +222,9 @@ pub const Artifacts = struct {
 
     pub fn saveAll(art: *Artifacts, a: Allocator, io: Io) !Output {
         log.info("Artifacts saveAll", .{});
-        //const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
+        const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
+        const conf = ci.enabled orelse return error.Disabled;
+        if (conf.zig.artifacts == null and conf.zig.docs == null) return error.Disabled;
         //const repo: *Repo = @fieldParentPtr("ci", ci);
         const output: Output = .{};
 
@@ -241,9 +272,12 @@ pub const Artifacts = struct {
         return output;
     }
 
-    fn saveDocs(_: *Artifacts, zig_out: Io.Dir, _: Allocator, io: Io) !void {
+    fn saveDocs(art: *Artifacts, zig_out: Io.Dir, _: Allocator, io: Io) !void {
+        const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
+        const conf = ci.enabled orelse return error.Disabled;
         log.info("Artifacts saveDocs", .{});
-        //const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
+
+        if (conf.zig.docs == null) return error.Disabled;
         //const repo: *Repo = @fieldParentPtr("ci", ci);
         const stat = zig_out.statFile(io, "docs", .{}) catch |err| {
             log.err("Unable to stat docs {}", .{err});
@@ -255,6 +289,8 @@ pub const Artifacts = struct {
     fn saveBin(art: *Artifacts, bin_dir: Io.Dir, a: Allocator, io: Io) !void {
         const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
         const repo: *Repo = @fieldParentPtr("ci", ci);
+        const conf = ci.enabled orelse return error.Disabled;
+        if (conf.zig.artifacts == null) return error.Disabled;
         log.info("Artifacts saveBin", .{});
 
         var size: usize = 0;

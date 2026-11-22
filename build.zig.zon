@@ -24,6 +24,7 @@
     },
 
     .srctree = .{
-        .ci = "test",
+        .artifacts = "install",
+        .tests = "test",
     },
 }

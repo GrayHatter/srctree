@@ -2,17 +2,19 @@ pub const verse_name = .build;
 
 pub const verse_router: Router.RouteFn = router;
 
-pub const routes = [_]Router.Match{
-    Router.ROUTE("", list),
-    Router.ROUTE("run", status),
-};
-
 pub const index = list;
 
 pub fn router(f: *Frame) Router.RoutingError!Router.BuildFn {
-    const rd = RouteData.init(f) orelse return status;
-    if (rd.verb != null and rd.verb.? == .commit)
-        return list;
+    //const routes = [_]Router.Match{
+    //    Router.ROUTE("", list),
+    //    Router.ROUTE("run", status),
+    //};
+    const rd = RouteData.init(f) orelse return error.NotFound;
+    if (rd.verb != .build) unreachable;
+    var uri = f.uri;
+    while (uri.next()) |u| {
+        if (std.mem.eql(u8, u, "run")) return status;
+    }
     return list;
 }
 
@@ -82,7 +84,7 @@ const Frame = verse.Frame;
 const Repo = @import("../../Repo.zig");
 const repos = @import("../repos.zig");
 const RouteData = repos.RouteData;
-//const std = @import("std");
+const std = @import("std");
 //const ArrayList = std.ArrayList;
 //const Allocator = std.mem.Allocator;
 //const Io = std.Io;
