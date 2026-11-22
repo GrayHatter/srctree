@@ -311,35 +311,35 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
         "/repo/*/ref/*/blob/*",
     },
 }, &.{
-    .name(.applebot, .deny), // bruh, chill
-    .name(.googleother, .deny), // aggressive genai bot
-    .name(.claudebot, .deny), // aggressive, selfish
-    .name(.gptbot, .deny), // aggressive, selfish
-    .name(.metaexternalagent, .deny), // too aggressive
-    .name(.amzn_searchbot, .deny), //  malicious
-    .name(.keenablebot, .deny), // Ignores robots.txt
-    .name(.scrybot, .deny),
-    .name(.reflectionbot, .deny),
-    .name(.sogou_web_spider, .deny), // Ignores X-Robots-Tag
-    .name(.crolbot, .deny), // AI slop
     .name(.ahrefsbot, .deny), // selfish seo trash
     .name(.amazonbot, .deny), // aggressive, malicious
+    .name(.amzn_searchbot, .deny), //  malicious
     .name(.amzn_user, .deny), // malicious
+    .name(.applebot, .deny), // bruh, chill
     .name(.backlinksextendedbot, .deny), // selfish bot
+    .name(.barkrowler, .deny), // selfish bot
     .name(.bytespider, .deny), // aggressive, selfish
     .name(.ccbot, .deny), // One day I'll learn to not assume good faith
+    .name(.claudebot, .deny), // aggressive, selfish
+    .name(.crolbot, .deny), // AI slop
     .name(.dataforseobot, .deny), // selfish bot
+    .name(.dotbot, .deny), // selfish seo trash
     .name(.exasearchbot, .deny),
+    .name(.googleother, .deny), // aggressive genai bot
+    .name(.gptbot, .deny), // aggressive, selfish
     .name(.keenable_user, .deny), // Ignores robots.txt
+    .name(.keenablebot, .deny), // Ignores robots.txt
     .name(.keenablebot, .deny), // We can talk after you fix your site
+    .name(.metaexternalagent, .deny), // too aggressive
     .name(.mj12bot, .deny), // selfish seo trash
     .name(.oai_searchbot, .deny), // Plagiarism bot
     .name(.perplexitybot, .deny),
+    .name(.reflectionbot, .deny),
+    .name(.scrybot, .deny),
     .name(.siteauditbot, .deny), // selfish bot
     .name(.sleepbot, .deny), // Non-responsive to emails
+    .name(.sogou_web_spider, .deny), // Ignores X-Robots-Tag
     .name(.zoominfobot, .deny), // selfish bot
-    .name(.barkrowler, .deny), // selfish bot
-    .name(.dotbot, .deny), // selfish seo trash
 
     .name(.dxxsearch, .deny), // if you run a bot like this, eat a dick!
     .custom("AcademicBotRTU", .deny),
