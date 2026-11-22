@@ -47,7 +47,7 @@ pub const Language = enum {
     pub fn guessFromName(name: []const u8) ?Language {
         if (guess(name, ".bash") or guess(name, ".sh")) {
             return .sh;
-        } else if (guess(name, ".c")) {
+        } else if (guess(name, ".c") or guess(name, ".cc")) {
             return .c;
         } else if (guess(name, ".h") or guess(name, ".cpp")) {
             return .cpp;
