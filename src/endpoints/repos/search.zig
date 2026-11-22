@@ -1,12 +1,10 @@
 pub const verse_name = .search;
 
 pub const verse_routes = [_]Router.Match{
-    GET("search", repoSearchQuick),
-    GET("quick", repoSearchQuick),
-    GET("deep", repoSearchDeep),
+    GET("search", repoSearch),
 };
 
-pub const index = repoSearchQuick;
+pub const index = repoSearch;
 
 const SearchHtml = T.Page("search.html");
 
@@ -14,36 +12,26 @@ const SearchReq = struct {
     q: ?[]const u8,
 };
 
-fn repoSearch(f: *Frame, count: u32) Router.Error!void {
+fn repoSearch(f: *Frame) Router.Error!void {
     const rd = RouteData.init(f) orelse return error.ServerFault;
     const vis: Repo.Visibility.Select = if (f.user) |_| .all else .public_only;
     var repo = (Repo.openGit(rd.name, vis, f.io) catch return error.Unknown) orelse return error.ServerFault;
     repo.loadData(f.alloc, f.io) catch return error.ServerFault;
 
     const udata = f.request.data.query.validate(SearchReq) catch return error.DataInvalid;
-    _ = count;
-    const commits, const files = //if (udata.q) |s|
-        //        .{
-        //            searchCommits(s, &repo, count >> 2, f.alloc, f.io) catch return error.ServerFault,
-        //            search.searchFiles(s, &repo, count, f.alloc, f.io) catch |err| {
-        //                log.err("search file err {}", .{err});
-        //                return error.ServerFault;
-        //            },
-        //        }
-        //    else
-        .{ &.{}, &.{} };
+    const commits, const files = .{ &.{}, &.{} };
 
-    //const dcount = rd.deltaCount(f);
-    //
     const body_header: S.BodyHeaderHtml = f.template_data.get(S.BodyHeaderHtml).?.*;
     var page: SearchHtml = .init(.{
         .meta_head = .{ .open_graph = .{} },
         .body_header = body_header,
-        .search = .abx(udata.q orelse &.{}),
+        .search_bar_flavor = .{ .repo = .{
+            .search = .abx(udata.q orelse &.{}),
+        } },
         .search_results = &.{},
         .search_meta = .{
-            .result_count = files.len,
-            .checked_count = files.len,
+            .result_count = 0,
+            .checked_count = 0,
             .repos = &.{},
             .commits = commits,
             .files = files,
@@ -53,14 +41,6 @@ fn repoSearch(f: *Frame, count: u32) Router.Error!void {
     });
 
     return f.sendPage(&page);
-}
-
-fn repoSearchQuick(f: *Frame) Router.Error!void {
-    try repoSearch(f, 1000);
-}
-
-fn repoSearchDeep(f: *Frame) Router.Error!void {
-    try repoSearch(f, 200000);
 }
 
 fn searchCommits(

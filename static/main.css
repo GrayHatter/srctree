@@ -1,6 +1,6 @@
 html {
-	background: #222222;
-	background-image: linear-gradient(0deg, #290015 0%, #222222 6%);
+	background: #232226;
+	background-image: linear-gradient(0deg, #290015 0%, #232226 6%);
 	color-scheme: light dark;
 	color: #FFFFEB;
 	min-height: 100%;
@@ -384,24 +384,32 @@ readme {
 	span.blob > a::before { content: "📄"; padding-right: 8px; }
 }
 search {
-	min-width: 50rem;
-	width: auto;
+	background: #323238;
+	border-bottom: solid #666 1px;
+	border-radius: 2px;
 	display: flex;
 	flex-flow: row wrap;
-	gap: 1rem;
 	font-family: 'Titillium Web', sans-serif;
-	margin: 0 2.5%;
-	background: #333;
 	height: 3rem;
-	border-radius: 2px;
-	padding: 0.4rem 1%;
-	display: flex;
-	gap: 1em;
-	form { flex-grow: 1; display: flex; input { flex-grow: 1; } }
+	margin: 0 2.5%;
+	min-width: 50rem;
+	padding: 0.4rem;
+	width: auto;
+	position: sticky;
+	top: 0;
+	&:focus-within{
+		background: #666;
+	}
+	form {
+		display: flex;
+		flex-grow: 1;
+		gap: 0.4em;
+		input { flex-grow: 1; }
+	}
 }
 searchresults {
 	display: flex;
-	margin: 0 2.5%;
+	margin: 0.666em 2.5% 0;
 	gap: 1em;
 	results {
 		min-width 60rem;
@@ -469,20 +477,21 @@ searchresults {
 			border-bottom: 1px #888 solid;
 		}
 		row {
-			margin: 0 0.5em;
+			margin: 0 0.5em 0.5em;
 			padding: 0 0.2em 1px;
 		}
 		buttons {
 			flex: 1 5 auto;
 			button {
-				border-bottom: black 1px solid;
+				border-bottom: #333 1px solid;
 				font-size: unset;
 				font-weight: unset;
 				height: 1.5em;
 				line-height: 0;
-				padding: 0;
-				margin: 1px;
+				padding: 0 0 3px;
+				margin: 1px 1px 2px;
 				width: 1.5em;
+				border-radius: 3px;
 			}
 		}
 	}
@@ -490,7 +499,7 @@ searchresults {
 }
 row {
 	border-bottom: #777 solid 1px;
-	background: #333;
+	background: #3335;
 	display: flex;
 	margin: 0 0 0.5em 0;
 	padding: 0 0.2em 1px;
@@ -675,7 +684,16 @@ form.pretty {
 	button { margin: 0 0.5em; background: #333; max-height: 3em; }
 	textarea { height: 10em; }
 }
-input, textarea { padding: 10px; background: #222; border: 1px solid gray; border-radius: 2px; font-size: 120%; }
+input, textarea {
+	background: #222;
+	border-top: 1px solid #888;
+	border-right: 1px solid #444;
+	border-bottom: 2px solid #444;
+	border-left: 1px solid #999;
+	border-radius: 4px;
+	font-size: 120%;
+	padding: 10px;
+}
 comment {
 	text-align: left;
 	display: block;

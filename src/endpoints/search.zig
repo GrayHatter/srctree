@@ -52,41 +52,6 @@ pub fn index(f: *Frame) Error!void {
         else => continue,
     };
 
-    // FIXME
-    //const rules = try genRules(query_str, f.alloc);
-    //for (rules.items) |rule| switch (rule.rule) {
-    //    .repo => |repo| {
-    //        if (Repo.exists(repo, .public_only, f.io)) {}
-    //        var buf: [4096]u8 = undefined;
-    //        for (rules.items) |rl| switch (rl.rule) {
-    //            .only => |only| switch (only) {
-    //                .issues => {
-    //                    const loc = try std.fmt.bufPrint(
-    //                        &buf,
-    //                        "/repo/{s}/issues/search?q={f}",
-    //                        .{ repo, Fmt{ .data = rules.items } },
-    //                    );
-    //                    f.redirect(loc, .found) catch unreachable;
-    //                },
-    //                .diffs => {
-    //                    const loc = try std.fmt.bufPrint(
-    //                        &buf,
-    //                        "/repo/{s}/diffs/search?q={f}",
-    //                        .{ repo, Fmt{ .data = rules.items } },
-    //                    );
-    //                    f.redirect(loc, .found) catch unreachable;
-    //                },
-    //                .deltas => {},
-    //                .commits => {},
-    //                .repos => {},
-    //                .files => {},
-    //            },
-    //            else => {},
-    //        };
-    //    },
-    //    else => continue,
-    //};
-
     return custom(f, query_str);
 }
 
@@ -114,7 +79,9 @@ fn errorPage(f: *Frame, search_str: []const u8, err: []const u8) Error!void {
     var page: SearchHtml = .init(.{
         .meta_head = .{ .open_graph = .{} },
         .body_header = body_header,
-        .search = .abx(search_str),
+        .search_bar_flavor = .{ .root = .{
+            .search = .abx(search_str),
+        } },
         .error_string = .{ .string = .safe(err) },
         .search_results = &.{},
         .search_meta = .{
@@ -233,7 +200,9 @@ pub fn custom(f: *Frame, query_str: []const u8) Error!void {
             )),
         } },
         .body_header = body_header,
-        .search = .abx(query_str),
+        .search_bar_flavor = .{ .root = .{
+            .search = .abx(query_str),
+        } },
         .search_results = results.items,
         .search_meta = if (!show_meta) null else .{
             .result_count = search.hits.items.len,
