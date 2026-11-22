@@ -320,7 +320,7 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
     .name(.barkrowler, .deny), // selfish bot
     .name(.bytespider, .deny), // aggressive, selfish
     .name(.ccbot, .deny), // One day I'll learn to not assume good faith
-    .name(.claudebot, .deny), // aggressive, selfish
+    .name(.claudebot, .deny), // aggressive, selfish, unethical
     .name(.crolbot, .deny), // AI slop
     .name(.dataforseobot, .deny), // selfish bot
     .name(.dotbot, .deny), // selfish seo trash
@@ -329,15 +329,16 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
     .name(.gptbot, .deny), // aggressive, selfish
     .name(.keenable_user, .deny), // Ignores robots.txt
     .name(.keenablebot, .deny), // Ignores robots.txt
-    .name(.keenablebot, .deny), // We can talk after you fix your site
     .name(.metaexternalagent, .deny), // too aggressive
     .name(.mj12bot, .deny), // selfish seo trash
+    .name(.mwmbl, .deny), // AI slop
     .name(.oai_searchbot, .deny), // Plagiarism bot
     .name(.perplexitybot, .deny),
     .name(.reflectionbot, .deny),
     .name(.scrybot, .deny),
     .name(.siteauditbot, .deny), // selfish bot
     .name(.sleepbot, .deny), // Non-responsive to emails
+    .name(.sofyabot, .deny), // AI slop
     .name(.sogou_web_spider, .deny), // Ignores X-Robots-Tag
     .name(.zoominfobot, .deny), // selfish bot
 
