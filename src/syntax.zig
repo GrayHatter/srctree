@@ -45,48 +45,53 @@ pub const Language = enum {
     }
 
     pub fn guessFromName(name: []const u8) ?Language {
-        if (endsWith(u8, name, ".bash") or endsWith(u8, name, ".sh")) {
+        if (guess(name, ".bash") or guess(name, ".sh")) {
             return .sh;
-        } else if (endsWith(u8, name, ".c")) {
+        } else if (guess(name, ".c")) {
             return .c;
-        } else if (endsWith(u8, name, ".h") or endsWith(u8, name, ".cpp")) {
+        } else if (guess(name, ".h") or guess(name, ".cpp")) {
             return .cpp;
-        } else if (endsWith(u8, name, ".css")) {
+        } else if (guess(name, ".css")) {
             return .css;
-        } else if (endsWith(u8, name, ".html")) {
+        } else if (guess(name, ".html")) {
             return .html;
-        } else if (endsWith(u8, name, ".kotlin") or endsWith(u8, name, ".kt")) {
+        } else if (guess(name, ".kotlin") or guess(name, ".kt")) {
             return .kotlin;
-        } else if (endsWith(u8, name, ".ini") or
-            endsWith(u8, name, ".cfg") or
-            endsWith(u8, name, ".conf") or
-            endsWith(u8, name, ".config") or
-            endsWith(u8, name, ".editorconfig"))
+        } else if (guess(name, ".ini") or
+            guess(name, ".cfg") or
+            guess(name, ".conf") or
+            guess(name, ".config") or
+            guess(name, ".editorconfig"))
         {
             return .ini;
-        } else if (endsWith(u8, name, ".lua")) {
+        } else if (guess(name, ".lua")) {
             return .lua;
-        } else if (endsWith(u8, name, ".md") or
-            endsWith(u8, name, ".markdown"))
+        } else if (guess(name, ".md") or
+            guess(name, ".markdown"))
         {
             return .markdown;
         } else if (eql(u8, name, "nginx.conf")) {
             return .nginx;
-        } else if (endsWith(u8, name, ".py") or
-            endsWith(u8, name, ".bzl") or
-            endsWith(u8, name, ".bazel") or
+        } else if (guess(name, ".py") or
+            guess(name, ".bzl") or
+            guess(name, ".bazel") or
             eql(u8, name, "BUCK") or
             eql(u8, name, "BUILD") or
             eql(u8, name, "WORKSPACE"))
         {
             return .python;
-        } else if (endsWith(u8, name, ".vim") or eql(u8, name, ".vimrc")) {
+        } else if (guess(name, ".vim") or eql(u8, name, ".vimrc")) {
             return .vim;
-        } else if (endsWith(u8, name, ".zig")) {
+        } else if (guess(name, ".zig")) {
             return .zig;
         }
 
         return null;
+    }
+
+    pub fn guess(path: []const u8, comptime ext: []const u8) bool {
+        if (path.len < ext.len + 1) return false;
+        return std.mem.endsWith(u8, path, ext);
     }
 
     pub fn isInternal(name: Language) bool {
