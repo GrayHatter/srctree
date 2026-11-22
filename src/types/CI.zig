@@ -4,11 +4,11 @@ created: types.Timestamp = 0,
 updated: types.Timestamp = 0,
 trigger: []const u8 = &.{},
 result: Result = .unknown,
+steps: Steps = .empty,
 thread: Thread = .empty,
 
-steps: ArrayList(Step) = .empty,
+const CI = @This();
 
-pub const CI = @This();
 pub const Hash = types.DefaultHash;
 pub const Step = @import("CI/Step.zig");
 
@@ -26,6 +26,25 @@ pub const Result = enum(u8) {
     passed,
     failed,
     err,
+};
+
+pub const Steps = struct {
+    all: ArrayList(Step),
+    loaded: bool = false,
+
+    pub const empty: Steps = .{
+        .all = .empty,
+    };
+
+    pub fn new(steps: *Steps, name: []const u8, a: Allocator, io: Io) !void {
+        const ci: *CI = @fieldParentPtr("steps", steps);
+        const step: Step = try .open(ci.repo, ci.commit_sha, name, a, io);
+        try steps.append(step, a);
+    }
+
+    pub fn append(steps: *Steps, step: Step, a: Allocator) !void {
+        try steps.all.append(a, step);
+    }
 };
 
 pub const type_prefix = .continuous_integration;
@@ -61,14 +80,10 @@ pub fn open(repo: []const u8, sha: GitSha, a: Allocator, io: Io) !CI {
     defer reader.file.close(io);
     TypeIo.read(&ci, &reader.interface);
 
-    try ci.steps.append(a, try .open(repo, sha, "build", a, io));
-    try ci.steps.append(a, try .open(repo, sha, "tests", a, io));
-    try ci.steps.append(a, try .open(repo, sha, "docs", a, io));
+    try ci.steps.new("build", a, io);
+    try ci.steps.new("tests", a, io);
+    try ci.steps.new("docs", a, io);
     return ci;
-}
-
-pub fn addStep(ci: *CI, step: Step, a: Allocator) !void {
-    try ci.steps.append(a, step);
 }
 
 pub fn commit(ci: *const CI, io: Io) !void {
@@ -77,7 +92,7 @@ pub fn commit(ci: *const CI, io: Io) !void {
     var w_b: [4096]u8 = undefined;
     writer.interface.buffer = &w_b;
 
-    for (ci.steps.items) |step| {
+    for (ci.steps.all.items) |step| {
         try writer.interface.print("{f}\n", .{step});
     }
     try writer.interface.flush();
@@ -89,6 +104,8 @@ pub const Comment = struct {
 };
 
 test CI {
+    _ = &std.testing.refAllDecls(CI);
+
     const a = std.testing.allocator;
     const io = std.testing.io;
     var tempdir = std.testing.tmpDir(.{});

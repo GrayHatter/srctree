@@ -4,6 +4,7 @@ name: []const u8 = &.{},
 result: CI.Result = .unknown,
 created: types.Timestamp = 0,
 updated: types.Timestamp = 0,
+loaded: bool = false,
 payload: []const u8 = &.{},
 
 writer: ?Io.Writer = null,
@@ -34,7 +35,7 @@ pub fn new(ci: *const CI, name: []const u8, payload: []const u8, io: Io) !Step {
         .updated = now,
         .result = .pending,
     };
-    try step.commit(payload, io);
+    try step.commitNow(payload, io);
     return step;
 }
 
@@ -51,7 +52,25 @@ pub fn open(repo: []const u8, sha: GitSha, name: []const u8, a: Allocator, io: I
     return step;
 }
 
-pub fn commit(step: *const Step, payload: []const u8, io: Io) !void {
+pub fn openFromCi(ci: *const CI, name: []const u8) !Step {
+    return .{
+        .repo = ci.repo,
+        .commit_sha = ci.commit_sha,
+        .name = name,
+    };
+}
+
+pub fn commit(step: *const Step, io: Io) !void {
+    if (!step.loaded) return error.NotLoaded;
+    return step.commitNow(step.payload, io);
+}
+
+pub fn commitPayload(step: *const Step, payload: []const u8, io: Io) !void {
+    //if (!step.loaded) return error.NotLoaded;
+    return step.commitNow(payload, io);
+}
+
+fn commitNow(step: *const Step, payload: []const u8, io: Io) !void {
     var writer = try TypeIo.commitExtraSkip(step, io, &.{"payload"});
     defer writer.file.close(io);
     var w_b: [4096]u8 = undefined;
@@ -79,15 +98,15 @@ test Step {
     ci.thread.updated = ci.updated;
     ci.thread.src_hash = @splat('9');
     ci.result = .err;
-    try ci.addStep(try .new(&ci, "testing_step", "this is the payload", io), a);
-    defer ci.steps.deinit(a);
+    try ci.steps.append(try .new(&ci, "testing_step", "this is the payload", io), a);
+    defer ci.steps.all.deinit(a);
     var writer = std.Io.Writer.Allocating.init(a);
     defer writer.deinit();
     try ci_proxy.write(&ci, &writer.writer);
     // Copied from commit()
-    for (ci.steps.items) |step| {
+    for (ci.steps.all.items) |step| {
         try writer.writer.print("{f}\n", .{step});
-        step.commit("this is the payload", io) catch continue;
+        step.commitPayload("this is the payload", io) catch continue;
     }
     // end copy
 
@@ -109,8 +128,8 @@ test Step {
 
     var step_writer = std.Io.Writer.Allocating.init(a);
     defer step_writer.deinit();
-    types.testing.maskTime(&ci.steps.items[0], io);
-    try TypeIo.write(&ci.steps.items[0], &step_writer.writer);
+    types.testing.maskTime(&ci.steps.all.items[0], io);
+    try TypeIo.write(&ci.steps.all.items[0], &step_writer.writer);
     var r: Io.Reader = .fixed(step_writer.written());
     var read: Step = undefined;
     TypeIo.read(&read, &r);
@@ -122,6 +141,7 @@ test Step {
         \\result: pending
         \\created: 1744830464
         \\updated: 1744830464
+        \\loaded: false
         \\
         \\
     ;

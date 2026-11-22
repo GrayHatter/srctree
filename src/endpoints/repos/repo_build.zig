@@ -51,9 +51,9 @@ fn status(f: *Frame) Error!void {
 
     const build, const tests, const docs = switch (results) {
         .saved => |saved| .{
-            saved.steps.items[0].payload,
-            saved.steps.items[1].payload,
-            saved.steps.items[2].payload,
+            saved.steps.all.items[0].payload,
+            saved.steps.all.items[1].payload,
+            saved.steps.all.items[2].payload,
         },
         .active => |*active| .{
             active.build.err.written(),

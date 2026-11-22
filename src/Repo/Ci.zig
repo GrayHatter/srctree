@@ -394,7 +394,7 @@ pub const Source = struct {
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
         if (types.CI.Step.new(ci, "build", stdio.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| log.err("save build data failed {}", .{e});
+            ci.steps.append(step, a) catch |e| log.err("save build data failed {}", .{e});
         } else |e| log.err("save build data failed {}", .{e});
         return stdio.term(term);
     }
@@ -414,7 +414,7 @@ pub const Source = struct {
         log.debug("stderr: '{s}'", .{stdio.err.written()});
 
         if (types.CI.Step.new(ci, "tests", stdio.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| log.err("save tests data failed {}", .{e});
+            ci.steps.append(step, a) catch |e| log.err("save tests data failed {}", .{e});
         } else |e| log.err("save tests data failed {}", .{e});
 
         return stdio.term(term);
@@ -434,7 +434,7 @@ pub const Source = struct {
         log.debug("stdout: '{s}'", .{stdio.out.written()});
         log.debug("stderr: '{s}'", .{stdio.err.written()});
         if (types.CI.Step.new(ci, "docs", stdio.err.writer.buffered(), io)) |step| {
-            ci.addStep(step, a) catch |e| log.err("save docs data failed {}", .{e});
+            ci.steps.append(step, a) catch |e| log.err("save docs data failed {}", .{e});
         } else |e| log.err("save docs data failed {}", .{e});
         return stdio.term(term);
     }
