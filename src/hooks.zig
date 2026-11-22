@@ -283,14 +283,14 @@ pub fn procReceive(in: *Reader, out: *Writer, env: *const Env, a: Allocator, io:
     try repo.loadData(a, io);
     defer repo.raze(a, io);
 
-    _ = try PktLine.read(in); // header
-    _ = try PktLine.read(in); // flush
+    _ = try PktLine.take(in); // header
+    _ = try PktLine.take(in); // flush
     try PktLine.write(out, "version=1\x00push-options agent=srctree/0.0.0\n");
     try PktLine.writeFlush(out);
 
     defer PktLine.writeFlush(out) catch {};
 
-    while (PktLine.read(in)) |line| switch (line) {
+    while (PktLine.take(in)) |line| switch (line) {
         .flush => break,
         .bytes => |bytes| {
             const pr: ProcRecv = try .init(trim(u8, bytes, "\n "));

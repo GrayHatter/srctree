@@ -12,8 +12,9 @@ pub const PktLine = union(enum) {
         end, // 0002
     };
 
-    pub fn read(r: *std.Io.Reader) !PktLine {
-        const size = std.fmt.parseInt(u16, try r.peek(4), 16) catch return error.Invalid;
+    pub fn take(r: *std.Io.Reader) !PktLine {
+        const peek = try r.peek(4);
+        const size = parseInt(u16, peek, 16) catch return error.Invalid;
         switch (size) {
             0 => {
                 r.toss(4);
@@ -28,11 +29,11 @@ pub const PktLine = union(enum) {
                 return .end;
             },
             3, 4 => return error.Invalid,
-            else => {},
+            else => {
+                r.toss(4);
+                return .{ .bytes = try r.take(size -| 4) };
+            },
         }
-        r.toss(4);
-
-        return .{ .bytes = try r.take(size -| 4) };
     }
 
     pub fn writeFlush(w: *std.Io.Writer) !void {
@@ -84,9 +85,9 @@ pub const ProcRecv = struct {
     // agent=%s
 
     pub fn init(str: []const u8) !ProcRecv {
-        if (std.mem.find(u8, str, " ")) |old_i| {
+        if (findScalarPos(u8, str, 0, ' ')) |old_i| {
             if (old_i != 40 and old_i != 64) return error.ParseFailed;
-            if (std.mem.findPos(u8, str, old_i + 1, " ")) |new_i| {
+            if (findScalarPos(u8, str, old_i + 1, ' ')) |new_i| {
                 if (new_i != 81 and new_i != 129) return error.ParseFailed;
                 return .{
                     .old = .init(str[0..old_i]),
@@ -299,9 +300,12 @@ test announce {
 pub fn emptyRepo() !void {}
 
 test {
-    std.testing.refAllDecls(@This());
+    std.testing.refAllDecls(protocol);
     _ = &PktLine;
+    _ = &ProcRecv;
 }
 
 const std = @import("std");
 const git = @import("../git.zig");
+const parseInt = std.fmt.parseInt;
+const findScalarPos = std.mem.findScalarPos;
