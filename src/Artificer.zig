@@ -6,8 +6,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     const io = init.io;
     var args = init.minimal.args.iterate();
-    const arg0 = args.next() orelse @panic("impressive, how'd you reach this?");
-    _ = arg0;
+    _ = args.next() orelse @panic("impressive, how'd you reach this?"); // arg0
 
     var stdout_f: std.Io.File = .stdout();
     var sout_b: [512]u8 = undefined;
