@@ -220,6 +220,13 @@ pub const Artifacts = struct {
         };
     }
 
+    pub const Error = error{
+        Canceled,
+        Disabled,
+        OutOfMemory,
+        ServerFault,
+    };
+
     pub fn saveAll(art: *Artifacts, a: Allocator, io: Io) !Output {
         log.info("Artifacts saveAll", .{});
         const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
@@ -247,12 +254,21 @@ pub const Artifacts = struct {
             } else |_| {}
 
             if (zig_out.openDir(io, "bin", .{ .iterate = true })) |bin_dir| {
-                try art.saveBin(bin_dir, a, io);
+                art.saveBin(bin_dir, a, io) catch |e| switch (e) {
+                    error.Disabled => log.warn("artifacts saveBin skipped {}", .{e}),
+                    else => log.err("artifacts saveBin failed {}", .{e}),
+                };
             } else |e| {
                 log.warn("unable to open zig-out/bin' {}", .{e});
             }
-            try art.saveDocs(zig_out, a, io);
-            try art.saveLib(a, io);
+            art.saveDocs(zig_out, a, io) catch |e| switch (e) {
+                error.Disabled => log.warn("artifacts saveDocs skipped {}", .{e}),
+                else => log.err("artifacts saveDocs failed {}", .{e}),
+            };
+            art.saveLib(a, io) catch |e| switch (e) {
+                error.Disabled => log.warn("artifacts saveLib skipped {}", .{e}),
+                else => log.err("artifacts saveLib failed {}", .{e}),
+            };
         } else |err| switch (err) {
             error.FileNotFound, error.NotDir => log.err("unable to open `zig-out' {}", .{err}),
             error.Canceled => return error.Canceled,
@@ -272,7 +288,7 @@ pub const Artifacts = struct {
         return output;
     }
 
-    fn saveDocs(art: *Artifacts, zig_out: Io.Dir, _: Allocator, io: Io) !void {
+    fn saveDocs(art: *Artifacts, zig_out: Io.Dir, _: Allocator, io: Io) Error!void {
         const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
         const conf = ci.enabled orelse return error.Disabled;
         log.info("Artifacts saveDocs", .{});
@@ -286,7 +302,7 @@ pub const Artifacts = struct {
         log.err("stat {any}", .{stat});
     }
 
-    fn saveBin(art: *Artifacts, bin_dir: Io.Dir, a: Allocator, io: Io) !void {
+    fn saveBin(art: *Artifacts, bin_dir: Io.Dir, a: Allocator, io: Io) Error!void {
         const ci: *Ci = @alignCast(@fieldParentPtr("artifacts", art));
         const repo: *Repo = @fieldParentPtr("ci", ci);
         const conf = ci.enabled orelse return error.Disabled;
@@ -311,8 +327,9 @@ pub const Artifacts = struct {
                     var r_b: [4096]u8 = undefined;
                     var reader = file.reader(io, &r_b);
 
-                    var artifact: types.Artifact = try .new(repo.name.?, art.sha, io);
-                    try artifact.commit(&reader.interface, io);
+                    var artifact = types.Artifact.new(repo.name.?, art.sha, io) catch
+                        return error.ServerFault;
+                    artifact.commit(&reader.interface, io) catch return error.ServerFault;
                 } else |e| {
                     log.err("Unable to save artifact {}", .{e});
                 }
@@ -320,12 +337,12 @@ pub const Artifacts = struct {
         } else |_| {}
     }
 
-    fn saveLib(art: *Artifacts, _: Allocator, _: Io) !void {
+    fn saveLib(art: *Artifacts, _: Allocator, _: Io) Error!void {
         log.info("Artifacts saveLib", .{});
         _ = art;
     }
 
-    fn saveOther(art: *Artifacts, other: []const u8, _: Allocator, _: Io) !void {
+    fn saveOther(art: *Artifacts, other: []const u8, _: Allocator, _: Io) Error!void {
         log.info("Artifacts saveOther '{s}'", .{other});
         _ = art;
     }
