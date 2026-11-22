@@ -251,7 +251,11 @@ fn trafficFilter(fr: *Frame) ?BuildFn {
 fn builder(fr: *Frame, call: BuildFn) void {
     fr.downstream.phase = .{ .responding = .new };
 
-    std.debug.print("seen: {}\n", .{fr.seen});
+    std.debug.print(
+        "  seen:{d: >8}s (hit {})\n",
+        .{ @as(u64, @intCast(fr.seen.first.untilNow(fr.io, .real).toSeconds())), fr.seen.count },
+    );
+
     if (trafficFilter(fr)) |resol| {
         return resol(fr) catch {};
     }
