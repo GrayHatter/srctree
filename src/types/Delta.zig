@@ -31,10 +31,11 @@ pub const blank: Delta = .{
 pub const type_prefix = .deltas;
 pub const type_version = 0;
 
-pub const RepoIterator = Search.RepoTypeIterator(Delta, TypeIo.Index, searchWrap);
-pub const SearchIterator = Search.Iterator(Iterator);
-pub const RepoSearchIterator = Search.Iterator(RepoIterator);
 pub const TypeIo = types.TypedIo(Delta);
+
+pub fn typeIdent(d: Delta, w: *Io.Writer) !void {
+    try w.print("{s}.{x}", .{ d.repo, d.index });
+}
 
 pub const Attachment = union(Kind) {
     nos,
@@ -170,7 +171,7 @@ pub const Iterator = struct {
         itr.fd.close(io);
     }
 
-    pub fn next(self: *Iterator, a: Allocator, io: Io) ?Search.Hit {
+    pub fn next(self: *Iterator, a: Allocator, io: Io) ?Delta {
         const line = (self.dir.next(io) catch return null) orelse return null;
         if (line.kind != .file) return self.next(a, io);
         log.debug("delta itr '{s}'", .{line.name});
@@ -180,30 +181,9 @@ pub const Iterator = struct {
         const name = cut[0..i];
         const num = parseInt(usize, num_str, 16) catch return self.next(a, io);
         const current = open(name, num, a, io) catch return self.next(a, io);
-        return .{ .result = .{ .delta = current } };
+        return current;
     }
 };
-
-fn searchWrap(delta: Delta) Search.Hit.Result {
-    return .{ .delta = delta };
-}
-
-pub fn typeIdent(d: Delta, w: *Io.Writer) !void {
-    try w.print("{s}.{x}", .{ d.repo, d.index });
-}
-pub fn searchAll(rules: []const Search.Rule, io: Io) SearchIterator {
-    return .{
-        .rules = rules,
-        .iterable = .init(io),
-    };
-}
-
-pub fn searchRepo(repo: []const u8, rules: []const Search.Rule, io: Io) RepoSearchIterator {
-    return .{
-        .rules = rules,
-        .iterable = .init(repo, io),
-    };
-}
 
 test Delta {
     _ = &std.testing.refAllDecls(Delta);
@@ -289,7 +269,6 @@ const bufPrint = std.fmt.bufPrint;
 const endian = builtin.cpu.arch.endian();
 
 const State = @import("common.zig").State;
-const Search = @import("../Search.zig");
 const types = @import("../types.zig");
 const Thread = types.Thread;
 const Message = types.Message;

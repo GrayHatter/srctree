@@ -114,7 +114,7 @@ pub const Router = struct {
         if (!rd.exists(vis, f.io)) return .{ .issue = 0, .diff = 0 };
         var i_count: usize = 0;
         var d_count: usize = 0;
-        var itr = Delta.searchRepo(rd.name, &.{
+        var itr = Search.searchDeltasRepo(rd.name, &.{
             .owner("me", false), .is("open", false), .repo(rd.name, false),
         }, f.io);
         while (itr.nextDelta(f.alloc, f.io)) |dlt| {
@@ -434,6 +434,7 @@ const tags = @import("repos/tags.zig");
 const branches = @import("repos/branches.zig");
 
 const search = @import("search.zig");
+const Search = @import("../Search.zig");
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;

@@ -639,6 +639,30 @@ pub fn Iterator(Itr: type) type {
     };
 }
 
+pub fn TypeIterator(Type: type, Iter: type, wrap: fn (Type) Hit.Result) type {
+    return struct {
+        index: usize = 0,
+        itr: Iter,
+
+        pub const Self = @This();
+
+        pub fn init(io: Io) Self {
+            return .{
+                .itr = .init(io),
+            };
+        }
+
+        pub fn raze(_: *const Self, _: Io) void {}
+
+        pub fn next(self: *Self, a: Allocator, io: Io) ?Hit {
+            defer self.index +|= 1;
+            return .{
+                .result = wrap(self.itr.next(a, io) orelse return null),
+            };
+        }
+    };
+}
+
 pub fn RepoTypeIterator(Type: type, Indexer: type, wrap: fn (Type) Hit.Result) type {
     return struct {
         index: usize = 0,
@@ -897,10 +921,33 @@ pub fn searchCommits(search: *Search, _: void, io: Io) !void {
     }
 }
 
+pub const DeltaBase = TypeIterator(Delta, Delta.Iterator, searchWrapDelta);
+pub const DeltaRepoBase = RepoTypeIterator(Delta, Delta.TypeIo.Index, searchWrapDelta);
+pub const DeltaRepoIterator = Iterator(DeltaRepoBase);
+pub const DeltaIterator = Iterator(DeltaBase);
+
+fn searchWrapDelta(delta: Delta) Search.Hit.Result {
+    return .{ .delta = delta };
+}
+
+pub fn searchDeltasAll(rules: []const Search.Rule, io: Io) DeltaIterator {
+    return .{
+        .rules = rules,
+        .iterable = .init(io),
+    };
+}
+
+pub fn searchDeltasRepo(repo: []const u8, rules: []const Search.Rule, io: Io) DeltaRepoIterator {
+    return .{
+        .rules = rules,
+        .iterable = .init(repo, io),
+    };
+}
+
 pub fn searchDeltas(search: *Search, io: Io) !void {
     for (search.repos.items) |*repo| {
         log.debug("search delta in {s}", .{repo.name.?});
-        var itr = Delta.searchRepo(repo.name.?, search.rules.items, io);
+        var itr = searchDeltasRepo(repo.name.?, search.rules.items, io);
         defer itr.raze(io);
         while (itr.nextDelta(search.alloc, io)) |delta| {
             search.meta.checked +|= 1;

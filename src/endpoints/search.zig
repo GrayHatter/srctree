@@ -23,7 +23,7 @@ pub fn inboxCount(user: ?verse.Auth.User, a: Allocator, io: Io) usize {
     var inbox_count: usize = 0;
     const search_str = if (user) |_| default_search else default_search[0..19];
     if (Search.init(search_str, .quick, a)) |search| {
-        var search_results = Delta.searchAll(search.rules.items, io);
+        var search_results = Search.searchDeltasAll(search.rules.items, io);
         defer search_results.raze(io);
         while (search_results.nextDelta(a, io)) |_| {
             inbox_count +|= 1;
