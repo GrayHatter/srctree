@@ -1,7 +1,7 @@
 name: []const u8,
 url: ?[]const u8,
 fetch: ?[]const u8,
-refs: RefMap,
+refs: Refs,
 
 const Remote = @This();
 
@@ -66,4 +66,4 @@ const eql = std.mem.eql;
 const startsWith = std.mem.startsWith;
 const endsWith = std.mem.endsWith;
 const indexOf = std.mem.indexOf;
-const RefMap = @import("Repo.zig").RefMap;
+const Refs = @import("../git.zig").Refs;
