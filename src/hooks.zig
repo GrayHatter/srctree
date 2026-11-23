@@ -1,3 +1,5 @@
+const hooks_bin = @This();
+
 pub fn main(init: std.process.Init) !u8 {
     const a = init.arena.allocator();
     const io = init.io;
@@ -221,7 +223,7 @@ pub const diffs = struct {
             var diff: Diff = try .new(&delta, user, .sha(pr.old, pr.new), a, io);
             try diff.commit(io);
             try delta.commit(io);
-            try pr.writeDiff(w, delta.index, .new);
+            try pr.writeDiff(delta.index, .new, w);
         } else return diffs.update(pr, &delta, dir, w, a, io);
     }
 
@@ -235,7 +237,7 @@ pub const diffs = struct {
         diff.commit(io) catch {};
 
         if (try createRef(delta, dir, pr.old, pr.new, diff.revision, io)) {}
-        try pr.writeDiff(w, delta.index, .new);
+        try pr.writeDiff(delta.index, .new, w);
     }
 
     pub fn directUpdateHead(
@@ -285,10 +287,10 @@ pub fn procReceive(in: *Reader, out: *Writer, env: *const Env, a: Allocator, io:
 
     _ = try PktLine.take(in); // header
     _ = try PktLine.take(in); // flush
-    try PktLine.write(out, "version=1\x00push-options agent=srctree/0.0.0\n");
-    try PktLine.writeFlush(out);
-
-    defer PktLine.writeFlush(out) catch {};
+    try PktLine.writeAll("version=1\x00push-options agent=srctree/0.0.0\n", out);
+    try PktLine.Name.flush.write(out);
+    try out.flush();
+    defer PktLine.Name.flush.write(out) catch {};
 
     while (PktLine.take(in)) |line| switch (line) {
         .flush => break,
@@ -429,6 +431,10 @@ const Env = struct {
 pub const std_options: std.Options = .{
     .log_level = .info,
 };
+
+test hooks_bin {
+    std.testing.refAllDecls(hooks_bin);
+}
 
 const std = @import("std");
 const ArrayList = std.ArrayList;

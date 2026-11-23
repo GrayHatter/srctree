@@ -6,10 +6,19 @@ pub const PktLine = union(enum) {
     end,
     bytes: []const u8,
 
-    pub const Named = enum {
+    pub const Name = enum {
         flush, // 0000
         delimiter, // 0001
         end, // 0002
+
+        pub const write = Name.format;
+        pub fn format(name: Name, w: *Writer) !void {
+            switch (name) {
+                .flush => try w.writeAll("0000"),
+                .delimiter => try w.writeAll("0001"),
+                .end => try w.writeAll("0002"),
+            }
+        }
     };
 
     pub fn take(r: *std.Io.Reader) !PktLine {
@@ -36,23 +45,30 @@ pub const PktLine = union(enum) {
         }
     }
 
-    pub fn writeFlush(w: *std.Io.Writer) !void {
-        try w.writeAll("0000");
-        try w.flush();
+    pub fn fromBytes(bytes: []const u8) PktLine {
+        return .{
+            .bytes = bytes,
+        };
     }
 
-    pub fn write(w: *std.Io.Writer, str: []const u8) !void {
-        std.debug.assert(str.len != 0);
-        try w.print("{x:0>4}", .{str.len + 4});
-        try w.writeAll(str);
+    pub fn writeHeader(size: usize, w: *Writer) !void {
+        try w.print("{x:0>4}", .{size});
     }
 
-    pub fn format(pkt: PktLine, w: *std.Io.Writer) !void {
+    pub fn writeAll(bytes: []const u8, w: *Writer) !void {
+        std.debug.assert(bytes.len != 0);
+        if (bytes.len > 65531) return error.WriteFailed;
+        try w.print("{f}", .{fromBytes(bytes)});
+        try w.writeAll(bytes);
+    }
+
+    pub const write = format;
+    pub fn format(pkt: PktLine, w: *Writer) !void {
         switch (pkt) {
             .flush => try w.writeAll("0000"),
             .delimiter => try w.writeAll("0001"),
             .end => try w.writeAll("0002"),
-            .bytes => |bytes| try write(w, bytes),
+            .bytes => |bytes| try writeHeader(bytes.len + 4, w),
         }
     }
 };
@@ -100,44 +116,97 @@ pub const ProcRecv = struct {
         return error.Invalid;
     }
 
-    pub fn ok(pr: ProcRecv, w: *std.Io.Writer) !void {
+    pub fn ok(pr: ProcRecv, w: *Writer) !void {
         var res_b: [512]u8 = undefined;
         const res = try std.fmt.bufPrint(&res_b, "ok {s}\n", .{pr.ref});
-        try w.print("{f}", .{PktLine{ .bytes = res }});
+        try PktLine.writeAll(res, w);
     }
 
-    pub fn nak(pr: ProcRecv, reason: []const u8, w: *std.Io.Writer) !void {
+    pub fn nak(pr: ProcRecv, reason: []const u8, w: *Writer) !void {
         var res_b: [2048]u8 = undefined;
         const res = try std.fmt.bufPrint(&res_b, "ng {s} {s}\n", .{ pr.ref, reason });
-        try w.print("{f}", .{PktLine{ .bytes = res }});
+        try PktLine.writeAll(res, w);
     }
 
-    pub fn fallThrough(pr: ProcRecv, w: *std.Io.Writer) !void {
+    pub fn fallThrough(pr: ProcRecv, w: *Writer) !void {
         try w.print("{x:0>4}ok {s}\n", .{ 8 + pr.ref.len, pr.ref });
-        try PktLine.write(w, "option fall-through\n");
+        try PktLine.writeAll("option fall-through\n", w);
     }
 
-    pub fn writeOptions(pr: ProcRecv, w: *std.Io.Writer, options: Options) !void {
+    pub fn writeOptions(pr: ProcRecv, options: Options, w: *Writer) !void {
         try w.print("{x:0>4}ok {s}\n", .{ 8 + pr.ref.len, pr.ref });
-        if (options.ref) |ref| try w.print("{x:0>4}option refname {s}\n", .{ 16 + ref.len + 4, ref });
-        if (options.new) |new| try w.print("{x:0>4}option new-oid {f}\n", .{ 16 + new.text().slice().len + 4, new.text() });
-        if (options.old) |old| try w.print("{x:0>4}option old-oid {f}\n", .{ 16 + old.text().slice().len + 4, old.text() });
-        if (options.forced) try PktLine.write(w, "option forced-update");
+        if (options.ref) |ref|
+            try w.print("{x:0>4}option refname {s}\n", .{ 16 + ref.len + 4, ref });
+        if (options.new) |new|
+            try w.print("{x:0>4}option new-oid {f}\n", .{ 16 + new.text().slice().len + 4, new.text() });
+        if (options.old) |old|
+            try w.print("{x:0>4}option old-oid {f}\n", .{ 16 + old.text().slice().len + 4, old.text() });
+        if (options.forced)
+            try PktLine.writeAll("option forced-update", w);
     }
 
     /// Magic helper for srctree diffs
-    pub fn writeDiff(pr: ProcRecv, w: *std.Io.Writer, index: usize, force: enum { forced, new }) !void {
+    pub fn writeDiff(pr: ProcRecv, index: usize, force: enum { forced, new }, w: *std.Io.Writer) !void {
         try w.print("{x:0>4}ok {s}\n", .{ 8 + pr.ref.len, pr.ref });
-        try w.print("{x:0>4}option refname refs/diffs/{}/head\n", .{ 33 + 4 + std.fmt.count("{}", .{index}), index });
-        if (force == .forced) try PktLine.write(w, "option forced-update");
+        try w.print(
+            "{x:0>4}option refname refs/diffs/{}/head\n",
+            .{ 33 + 4 + std.fmt.count("{}", .{index}), index },
+        );
+        if (force == .forced) try PktLine.writeAll("option forced-update", w);
     }
 };
 
 test ProcRecv {
     try std.testing.expectEqualDeep(
-        ProcRecv{ .old = .zeros, .new = .init("abacde74bbdaf6f3c74e83e83186b0c91d99b06d"), .ref = "refs/heads/new" },
-        ProcRecv.init("0000000000000000000000000000000000000000 abacde74bbdaf6f3c74e83e83186b0c91d99b06d refs/heads/new"),
+        ProcRecv{
+            .old = .zeros,
+            .new = .init("abacde74bbdaf6f3c74e83e83186b0c91d99b06d"),
+            .ref = "refs/heads/new",
+        },
+        ProcRecv.init(
+            "0000000000000000000000000000000000000000 " ++
+                "abacde74bbdaf6f3c74e83e83186b0c91d99b06d refs/heads/new",
+        ),
     );
+
+    const pr: ProcRecv = try .init("0000000000000000000000000000000000000000 " ++
+        "abacde74bbdaf6f3c74e83e83186b0c91d99b06d refs/heads/new");
+    var b: [2048]u8 = undefined;
+    var w: Writer = .fixed(&b);
+    try pr.nak("some error", &w);
+
+    try std.testing.expectEqualStrings("0021ng refs/heads/new some error\n", w.buffered());
+}
+
+test "srctree ls-refs" {
+    const bytes =
+        \\0014command=ls-refs
+        \\001aagent=git/2.56.0-Linux0016object-format=sha100010009peel
+        \\000csymrefs
+        \\000bunborn
+        \\001bref-prefix refs/heads/
+        \\001aref-prefix refs/tags/
+        \\0014ref-prefix HEAD
+        \\0000
+    ;
+    _ = bytes;
+}
+
+test "strtree request" {
+    const bytes =
+        \\0011command=fetch001aagent=git/2.56.0-Linux0016object-format=sha10001000dthin-pack000dofs-delta0032want 1c6fbda0fe577c4bb3cccaa7ef5eef5cbd50e3aa
+        \\0032want e34a30dc203bcf6245529c9710ae8372d2a8a9df
+        \\0032want 2cc5b8d369bca1023eeae0c4c9dd60ed096455fe
+        \\0032want db52aeb9d1252473dc625d898c78c93ab16be337
+        \\0032want 079af53afd869d6b290992b3257352f3a1caf346
+        \\0032want 1c6fbda0fe577c4bb3cccaa7ef5eef5cbd50e3aa
+        \\0032want 244121572a1c3c4ab7fd721c039875842f8ad3f2
+        \\0032want 9ed602215da8fc61030933dce6756784d7a8bac7
+        \\0032want 345dc21d37b7a6e48e52a1daa9038995e7c3c30f
+        \\0009done
+        \\0000
+    ;
+    _ = bytes;
 }
 
 pub const commands = struct {
@@ -309,3 +378,4 @@ const std = @import("std");
 const git = @import("../git.zig");
 const parseInt = std.fmt.parseInt;
 const findScalarPos = std.mem.findScalarPos;
+const Writer = std.Io.Writer;

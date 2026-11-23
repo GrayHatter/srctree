@@ -77,6 +77,14 @@ pub fn build(b: *std.Build) void {
     const hook_artifact = b.addInstallArtifact(hooks, .{ .dest_sub_path = "hooks/update" });
     b.getInstallStep().dependOn(&hook_artifact.step);
 
+    const hooks_unit_tests = b.addTest(.{
+        .root_module = hooks_mod,
+        .use_llvm = use_llvm,
+        .use_lld = use_llvm,
+    });
+    const hooks_run_unit_tests = b.addRunArtifact(hooks_unit_tests);
+    test_step.dependOn(&hooks_run_unit_tests.step);
+
     const artificer_mod = b.createModule(.{
         .root_source_file = b.path("src/Artificer.zig"),
         .target = target,
