@@ -184,7 +184,6 @@ inline fn browserRequest(f: *Frame, ua: *const verse.Request.UserAgent) ?BuildFn
         ,
         \\"Chromium";v="154", "Google Chrome";v="154", "Not A(Brand";v="99"
         ,
-        \\"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"
     };
     inline for (bads) |bad| {
         if (f.request.headers.getCustomValue("HTTP_SEC_CH_UA") catch null) |val| {
