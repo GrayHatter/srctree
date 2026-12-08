@@ -387,7 +387,6 @@ pub const Rule = struct {
                     break;
                 },
                 else => {
-                    r.toss(str.len);
                     const match = parseFromOpen(r);
                     return .text(match, invert);
                 },
@@ -459,6 +458,15 @@ pub const Rule = struct {
             .rule = .{ .target = .{ .tag = "something_else", .text = "issues or diffs" } },
             .invert = true,
         }, r18);
+
+        {
+            var r: Io.Reader = .fixed("__bool_constant<__has_trivial_destructor(_Tp)>>::type");
+            const parsed = Rule.parse(&r);
+            try std.testing.expectEqualDeep(Rule{
+                .rule = .{ .raw = "__bool_constant<__has_trivial_destructor(_Tp)>>::type" },
+                .invert = false,
+            }, parsed);
+        }
     }
 
     pub fn format(r: Rule, w: *Writer) !void {
