@@ -274,6 +274,8 @@ fn svgPoints(repo: *const Repo, head: *const Git.Commit, arena: Allocator, io: I
 
 fn cachedSvgPoints(repo: *const Repo, arena: Allocator, io: Io) !Abx.Html {
     const commit = repo.git.HEAD(arena, io) catch return .safe("V 46 M 109 46 ");
+    try cache_lock.lock(io);
+    defer cache_lock.unlock(io);
     const gop = try g_cache.getOrPut(commit.sha.hash.bytes()[0..20].*);
     if (!gop.found_existing) {
         const svg = try svgPoints(repo, &commit, arena, io);
@@ -286,6 +288,7 @@ fn cachedSvgPoints(repo: *const Repo, arena: Allocator, io: Io) !Abx.Html {
     return gop.value_ptr.*;
 }
 
+var cache_lock: std.Io.Mutex = .init;
 pub const Cache = std.AutoHashMap([20]u8, Abx.Html);
 var g_cache: Cache = undefined;
 pub fn initCache(a: Allocator) void {
