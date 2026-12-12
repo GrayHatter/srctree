@@ -16,8 +16,8 @@
 
         <Case Repo><form action="<Action default="/search">">
           <input id="searchbox" name="q" type="text" placeholder="Search [ repo:name only:deltas is:open ]" value="<Search ornull>" style="width:97%">
-          <button class="btn" type="submit" formaction="/search">Quick Search</button>
-          <button class="btn" type="submit" formaction="/search/deep">Deep Search</button>
+          <button class="btn" type="submit" formaction="/repo/<RepoName />/search">Search</button>
+          <button class="btn" type="submit" formaction="/repo/<RepoName />/issue/new">Create New Issue</button>
         </form></Case>
         </Switch>
       </search>

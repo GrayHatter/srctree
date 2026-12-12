@@ -1119,6 +1119,7 @@ fn searchInBlob(search: *Search, repo: *Repo, path: []const u8, b: *const git.Bl
                         try search.appendMeta(.{ .filename = .{ .repo = repo.name.?, .path = path } });
                     }
                     idx = i + 1;
+                    if (idx > b.data.blob.len) break;
                 }
             },
         }

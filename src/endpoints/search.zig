@@ -200,9 +200,10 @@ pub fn custom(f: *Frame, query_str: []const u8) Error!void {
             )),
         } },
         .body_header = body_header,
-        .search_bar_flavor = .{ .root = .{
-            .search = .abx(query_str),
-        } },
+        .search_bar_flavor = if (search.repo) |repo|
+            .{ .repo = .{ .search = .abx(query_str), .repo_name = .abx(repo.name orelse "") } }
+        else
+            .{ .root = .{ .search = .abx(query_str) } },
         .search_results = results.items,
         .search_meta = if (!show_meta) null else .{
             .result_count = search.hits.items.len,

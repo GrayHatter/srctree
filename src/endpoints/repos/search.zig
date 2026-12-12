@@ -27,6 +27,7 @@ fn repoSearch(f: *Frame) Router.Error!void {
         .body_header = body_header,
         .search_bar_flavor = .{ .repo = .{
             .search = .abx(udata.q orelse &.{}),
+            .repo_name = .safe(rd.name),
         } },
         .search_results = &.{},
         .search_meta = .{
