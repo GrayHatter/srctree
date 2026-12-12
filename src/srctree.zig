@@ -166,10 +166,6 @@ inline fn browserRequest(f: *Frame, ua: *const verse.Request.UserAgent) ?BuildFn
     if (langAge(f, ua)) |la| return la;
 
     const bads = [_][]const u8{
-        \\"Not;A=Brand";v="8"
-        ,
-        \\"Not_A Brand";v="8", "Chromium";v=
-        ,
         \\"Not/A)Brand";v="99", "Chromium";v=
         ,
         \\"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"
