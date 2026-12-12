@@ -39,13 +39,16 @@ pub const Inlined = struct {
         switch (line) {
             .hdr => |hdr| try w.print("<div class=\"block\">{f}</div>", .{hdr}),
             .ctx => |ctx| try w.print(
-                \\<ln id="{3s}L{1d}" num="{0d}"><lnex num="{1d}">{2f}</lnex></ln>
+                \\<ln id="{3s}L{1d}" num="{0d}"><lnex num="{1d}">{2f}</lnex>
+                \\</ln>
             , .{ ctx.number, ctx.number_right, ctx, fnum }),
             .del => |del| try w.print(
-                \\<ln id="{2s}LL{0d}" num="{0d}" class="del"><lnex class="del">{1f}</lnex></ln>
+                \\<ln id="{2s}LL{0d}" num="{0d}" class="del"><lnex class="del">{1f}</lnex>
+                \\</ln>
             , .{ del.number, del, fnum }),
             .add => |add| try w.print(
-                \\<ln id="{2s}RL{0d}" class="add"><lnex num="{0d}" class="add">{1f}</lnex></ln>
+                \\<ln id="{2s}RL{0d}" class="add"><lnex num="{0d}" class="add">{1f}</lnex>
+                \\</ln>
             , .{ add.number_right, add, fnum }),
             .nul => unreachable,
         }
@@ -153,10 +156,12 @@ pub const Split = struct {
                 .hdr => |hdr| try w.print("<div class=\"block\">{f}</div>", .{hdr}),
                 .add => unreachable,
                 .del => |del| try w.print(
-                    \\<ln num="{0d}" id="{2s}LL{0d}" class="del">{1f}</ln>
+                    \\<ln num="{0d}" id="{2s}LL{0d}" class="del">{1f}
+                    \\</ln>
                 , .{ del.number, del, fnum }),
                 .ctx => |ctx| try w.print(
-                    \\<ln num="{0d}" id="{2s}LL{0d}">{1f}</ln>
+                    \\<ln num="{0d}" id="{2s}LL{0d}">{1f}
+                    \\</ln>
                 , .{ ctx.number, ctx, fnum }),
                 .nul => try w.print("<div class=\"nul\"></div>", .{}),
             }
@@ -221,11 +226,13 @@ pub const Split = struct {
             switch (line) {
                 .hdr => |hdr| try w.print("<div class=\"block\">{f}</div>", .{hdr}),
                 .add => |add| try w.print(
-                    \\<ln num="{0d}" id="{2s}RL{0d}" class="add">{1f}</ln>
+                    \\<ln num="{0d}" id="{2s}RL{0d}" class="add">{1f}
+                    \\</ln>
                 , .{ add.number, add, fnum }),
                 .del => unreachable,
                 .ctx => |ctx| try w.print(
-                    \\<ln num="{0d}" id="{2s}RL{0d}">{1f}</ln>
+                    \\<ln num="{0d}" id="{2s}RL{0d}">{1f}
+                    \\</ln>
                 , .{ ctx.number_right, ctx, fnum }),
                 .nul => try w.print("<div class=\"nul\"></div>", .{}),
             }
