@@ -461,10 +461,36 @@ pub const Translate = struct {
                 '!' => if (src.len > idx + 5) {
                     idx +|= try makeImage(src[idx..], dst, true);
                 } else try dst.writeByte('!'),
+                'h' => if (src.len > idx + 12) {
+                    idx +|= try guessBareLink(src[idx..], dst);
+                } else try Abx.Html.clean(src[idx], dst),
                 else => try Abx.Html.clean(src[idx], dst),
                 '\r' => {},
             }
         }
+    }
+
+    pub fn guessBareLink(src: []const u8, w: *Writer) !usize {
+        if (startsWith(u8, src, "https://")) {
+            var idx: usize = 0;
+            while (idx < src.len) switch (src[idx]) {
+                'a'...'z', 'A'...'Z', '0'...'9' => idx += 1,
+                '/', '.', ':', '%', '-', '_', '+', '?', '#', '=' => idx += 1,
+                ' ', '\n' => break,
+                '\r' => break, // TODO remove
+                else => {
+                    idx = 0;
+                    break;
+                },
+            };
+            if (idx > 12) { // https:// + a.bc [name]
+                const url = src[0..idx];
+                try w.print("<a href=\"{s}\">{s}</a>", .{ url, url });
+                return idx - 1;
+            }
+        }
+        try w.writeByte(src[0]);
+        return 0;
     }
 
     pub fn makeImage(src: []const u8, w: *Writer, auto_link: bool) !usize {
@@ -1032,6 +1058,96 @@ test "utox readme" {
             "If you do not have a GitHub account, you may also <a href=\"#team\">send an email</a> directly to avoidr.",
         writer.buffered(),
     );
+}
+
+test "bare link" {
+    var r: Reader = .fixed(&.{});
+    var b: [560]u8 = undefined;
+    var w: Writer = .fixed(&b);
+    {
+        const input = "https://srctree.gr.ht/repo/srctree";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings(
+            "<a href=\"https://srctree.gr.ht/repo/srctree\">https://srctree.gr.ht/repo/srctree</a>",
+            w.buffered(),
+        );
+    }
+    {
+        const input = "word https://srctree.gr.ht/repo/srctree";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings(
+            "word <a href=\"https://srctree.gr.ht/repo/srctree\">https://srctree.gr.ht/repo/srctree</a>",
+            w.buffered(),
+        );
+    }
+    {
+        const input = "word https://srctree.gr.ht/repo/srctree ending";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings(
+            "word <a href=\"https://srctree.gr.ht/repo/srctree\">https://srctree.gr.ht/repo/srctree</a> ending",
+            w.buffered(),
+        );
+    }
+    {
+        const input = "word https://srctree.gr.ht/?repo=srctree ending";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings(
+            "word <a href=\"https://srctree.gr.ht/?repo=srctree\">https://srctree.gr.ht/?repo=srctree</a> ending",
+            w.buffered(),
+        );
+    }
+    {
+        const input = "word https:// ending";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings("word https:// ending", w.buffered());
+    }
+    {
+        const input = "word https://src ending";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings("word https://src ending", w.buffered());
+    }
+    {
+        const input = "word http://srctree.gr.ht/repo/srctree ending";
+        r = .fixed(input);
+        w.end = 0;
+        try Translate.leaf(&r, &w, &.{});
+        try std.testing.expectEqualStrings("word http://srctree.gr.ht/repo/srctree ending", w.buffered());
+    }
+
+    {
+        const input =
+            \\https://srctree.gr.ht/repo/srctree/blame
+            \\
+            \\https://srctree.gr.ht/repo/srctree/ref/c940d424
+            \\
+            \\https://srctree.gr.ht/repo/srctree/ref/c940d4247a25
+            \\
+        ;
+        r = .fixed(input);
+        var big: [4000]u8 = undefined;
+        w = .fixed(&big);
+        try Translate.source(&r, &w, std.testing.allocator, std.testing.io);
+        try std.testing.expectEqualStrings(
+            \\<p><a href="https://srctree.gr.ht/repo/srctree/blame">https://srctree.gr.ht/repo/srctree/blame</a></p>
+            \\<p><a href="https://srctree.gr.ht/repo/srctree/ref/c940d424">https://srctree.gr.ht/repo/srctree/ref/c940d424</a></p>
+            \\<p><a href="https://srctree.gr.ht/repo/srctree/ref/c940d4247a25">https://srctree.gr.ht/repo/srctree/ref/c940d4247a25</a></p>
+            \\
+        ,
+            w.buffered(),
+        );
+    }
 }
 
 const syntax = @import("../syntax.zig");

@@ -606,7 +606,17 @@ banner {
 		position: sticky;
 		top:0;
 	}
-	desc { border-bottom: 1px solid gray; display: block; padding: 8px; }
+	desc {
+		border-bottom: 1px solid gray;
+		display: block;
+		padding: 8px;
+		p {
+			a {
+				color:#6cf;
+				&:visited { color: #dbbbff; }
+			}
+		}
+	}
 }
 core {
 	display: flex;

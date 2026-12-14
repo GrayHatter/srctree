@@ -659,21 +659,9 @@ fn toBareLink(str: []const u8, w: *Writer) !void {
     try w.print("<a class=\"bare-link\" href=\"{s}\">{f}</a>", .{ str, abx.Html{ .text = str } });
 }
 
-pub fn simpleComment(line: []const u8, writer: *Writer, io: Io) !void {
-    _ = io;
-    if (find(u8, line, "https://")) |link| {
-        try writer.print("{f}", .{abx.Html{ .text = line[0..link] }});
-        if (findScalarPos(u8, line, link, ' ')) |end| {
-            if (toBareLink(line[link..end], writer)) {} else |_| {
-                try writer.print("{f}", .{abx.Html{ .text = line[link..end] }});
-            }
-            try writer.print("{f}", .{abx.Html{ .text = line[end..] }});
-        } else {
-            try toBareLink(line[link..], writer);
-        }
-    } else {
-        try writer.print("{f}", .{abx.Html{ .text = line }});
-    }
+pub fn simpleComment(line: []const u8, writer: *Writer, a: Allocator, io: Io) !void {
+    var r: Io.Reader = .fixed(line);
+    try syntax.Markdown.translate(&r, writer, a, io);
 }
 
 pub fn translateComment(
@@ -722,9 +710,7 @@ pub fn translateComment(
                     break;
                 }
             }
-        } else {
-            try simpleComment(line, writer, io);
-        }
+        } else try simpleComment(line, writer, a, io);
     }
 
     return found_ref;

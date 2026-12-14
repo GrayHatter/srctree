@@ -223,7 +223,7 @@ fn view(f: *Frame) Error!void {
         .{ .edit = f.user != null },
         f.alloc,
         f.io,
-    ) catch return error.ServerFault;
+    ) catch return error.NotFound;
 
     var r: Reader = .fixed(delta.message);
     var w: Writer.Allocating = try .initCapacity(f.alloc, delta.message.len);
