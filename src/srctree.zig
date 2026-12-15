@@ -317,6 +317,7 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
     .name(.applebot, .deny), // bruh, chill
     .name(.backlinksextendedbot, .deny), // selfish bot
     .name(.barkrowler, .deny), // selfish bot
+    .name(.bravebot, .deny), // brags about ignoring consent... that's wild
     .name(.bytespider, .deny), // aggressive, selfish
     .name(.ccbot, .deny), // One day I'll learn to not assume good faith
     .name(.claudebot, .deny), // aggressive, selfish, unethical
