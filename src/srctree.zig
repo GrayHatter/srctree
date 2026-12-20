@@ -344,6 +344,10 @@ const robots_txt = verse.Robots.RobotsTxt.routerMatch(.{
 
     .name(.dxxsearch, .deny), // if you run a bot like this, eat a dick!
     .custom("AcademicBotRTU", .deny),
+    .custom("MirendilBot", .deny), // AI Slop
+    .custom("SeznamBot", .deny), // AI Slop
+    .custom("AteveSearchSourceUrlDiscovery", .deny), // AI Slop
+
 },
     // you can blame bingbot for ref/*/(tree|blob)
     .{ .default_answer = .allow });
