@@ -218,11 +218,12 @@ pub const Commiterator = struct {
     }
 
     pub fn holdBranches(itr: *Commiterator, c: Commit, a: Allocator, io: Io) !void {
-        parent: for (c.parent, 0..) |sha, i| {
-            if (sha == null) break;
-            for (itr.hold.items) |itm| {
-                if (sha.?.eql(itm.sha) or c.sha.eql(itm.sha)) continue :parent;
-            }
+        for (itr.hold.items) |held| if (c.sha.eql(held.sha)) return;
+
+        for (c.parent, 0..) |p_sha, i| {
+            if (p_sha == null) return;
+            for (itr.hold.items) |held| if (p_sha.?.eql(held.sha)) return;
+
             const p_c = c.toParent(@intCast(i), itr.repo, a, io) catch |err| switch (err) {
                 error.NoParent => unreachable,
                 else => |e| return e,
@@ -236,8 +237,8 @@ pub const Commiterator = struct {
         itr.hold.deinit(a);
     }
 
-    pub fn next(itr: *Commiterator, a: Allocator, io: Io) !?Commit {
-        if (itr.head.parent[0] == null) return null;
+    pub fn next(itr: *Commiterator, a: Allocator, io: Io) !Commit {
+        if (itr.head.parent[0] == null) return error.Root;
 
         const cmt = try switch (itr.strat) {
             .main_branch => itr.nextMainOnly(a, io),
@@ -259,14 +260,14 @@ pub const Commiterator = struct {
         return cmt;
     }
 
-    pub fn nextMainOnly(itr: *Commiterator, a: Allocator, io: Io) !?Commit {
+    pub fn nextMainOnly(itr: *Commiterator, a: Allocator, io: Io) !Commit {
         return itr.head.toParent(0, itr.repo, a, io) catch |err| switch (err) {
             error.NoParent => unreachable,
             else => |e| return e,
         };
     }
 
-    pub fn nextBranchError(itr: *Commiterator, a: Allocator, io: Io) !?Commit {
+    pub fn nextBranchError(itr: *Commiterator, a: Allocator, io: Io) !Commit {
         if (itr.head.parent[1] != null) return error.Branching;
         return itr.head.toParent(0, itr.repo, a, io) catch |err| switch (err) {
             error.NoParent => unreachable,
@@ -274,7 +275,7 @@ pub const Commiterator = struct {
         };
     }
 
-    pub fn nextLinear(itr: *Commiterator, a: Allocator, io: Io) !?Commit {
+    pub fn nextLinear(itr: *Commiterator, a: Allocator, io: Io) !Commit {
         if (itr.root_sha == null and itr.head.parent[1] != null) {
             const left = try itr.head.toParent(0, itr.repo, a, io);
             defer left.raze(a);
@@ -306,23 +307,24 @@ pub const Commiterator = struct {
         return itr.head;
     }
 
-    pub fn nextInterleave(_: *Commiterator, _: Allocator, _: Io) !?Commit {
+    pub fn nextInterleave(_: *Commiterator, _: Allocator, _: Io) !Commit {
         unreachable;
     }
 
-    pub fn nextChronological(itr: *Commiterator, a: Allocator, io: Io) !?Commit {
+    pub fn nextChronological(itr: *Commiterator, a: Allocator, io: Io) !Commit {
         try itr.holdBranches(itr.head, a, io);
         // I'm confident that there's a better implementation for this but I'm
         // not fighting my brain which refuses to play along today.
-        if (itr.hold.items.len == 0) return null;
+        if (itr.hold.items.len == 0) return error.EndOfBranch;
 
-        var now: i64 = itr.now;
+        var now: i64 = itr.hold.items[0].committer.time() catch unreachable;
         var idx: usize = 0;
 
         for (itr.hold.items, 0..) |item, i| {
-            if (item.author.time() catch 0 >= now) {
+            const a_time = item.committer.time() catch unreachable;
+            if (a_time >= now) {
                 idx = i;
-                now = item.author.time() catch unreachable;
+                now = a_time;
             }
         }
         itr.head = itr.hold.swapRemove(idx);
@@ -443,22 +445,28 @@ test Commiterator {
     var itr = cmtt.iterate(&repo);
 
     var remain: usize = 50;
-    while (try itr.next(a, io)) |next| {
+    while (itr.next(a, io)) |next| {
         defer next.raze(a);
         log.debug("found {f}", .{next.sha.text()});
         if (remain == 0) break;
         remain -= 1;
+    } else |e| switch (e) {
+        error.Root => {},
+        else => return e,
     }
 
     itr = .init(cmtt, .chronological, &repo);
     defer itr.raze(a);
 
     remain = 100;
-    while (try itr.next(a, io)) |next| {
+    while (itr.next(a, io)) |next| {
         defer next.raze(a);
         log.debug("found {f}", .{next.sha.text()});
         if (remain == 0) break;
         remain -= 1;
+    } else |e| switch (e) {
+        error.Root => {},
+        else => return e,
     }
 }
 

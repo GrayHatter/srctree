@@ -114,7 +114,10 @@ const Journal = struct {
         const until = j.scribe_until;
         var head: ?Git.Commit = try jrepo.repo.HEAD(a, io);
         var itr: Git.Commit.Commiterator = .init(head.?, .chronological, &jrepo.repo);
-        while (head) |commit| : (head = itr.next(a, io) catch null) {
+        while (head) |commit| : (head = itr.next(a, io) catch |e| switch (e) {
+            error.Root => return,
+            else => return e,
+        }) {
             const commit_time: i96 = (try DateTime.fromActor(commit.author)).tzAdjusted();
             if (commit_time < until) break;
             if (eql(u8, j.email, commit.author.email())) {
@@ -186,8 +189,11 @@ const Journal = struct {
         var misscount: usize = 0;
         var head: ?Git.Commit = try jrepo.repo.HEAD(a, io);
         var itr: Git.Commit.Commiterator = .init(head.?, .chronological, &jrepo.repo);
-        while (head) |commit| : (head = itr.next(a, io) catch null) {
-            if (@max(commit.author.time() catch 0, commit.committer.time() catch 0) < until)
+        while (head) |commit| : (head = itr.next(a, io) catch |e| switch (e) {
+            error.Root => return,
+            else => return e,
+        }) {
+            if (@max(commit.author.time() catch unreachable, commit.committer.time() catch unreachable) < until)
                 return;
 
             if (eql(u8, j.email, commit.author.email())) {
@@ -261,11 +267,11 @@ const Journal = struct {
             log.err("count {}", .{search_count});
             const commit_ts = try DateTime.fromActorAdj(item.author);
             if (commit_ts >= after and commit_ts <= before) {
-                var current = try jrepo.iterator.next(a, io) orelse unreachable;
+                var current = try jrepo.iterator.next(a, io);
                 defer current.raze(a);
                 var current_ts = (try DateTime.fromActor(current.author)).tzAdjusted();
                 while (current_ts > before) {
-                    current = try jrepo.iterator.next(a, io) orelse return false;
+                    current = try jrepo.iterator.next(a, io);
                     current_ts = (try DateTime.fromActor(current.author)).tzAdjusted();
                 }
                 if (search_count > max_depth) return false;
