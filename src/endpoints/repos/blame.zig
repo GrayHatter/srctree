@@ -79,6 +79,7 @@ pub fn blame(f: *Frame) Router.Error!void {
     } else null;
 
     const dcount = rd.deltaCount(f);
+    try verse.Robots.noIndexNoFollow(f);
     var page = BlamePage.init(.{
         .meta_head = .{ .open_graph = .{} },
         .body_header = f.template_data.get(S.BodyHeaderHtml).?.*,
