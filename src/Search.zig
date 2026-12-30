@@ -660,7 +660,11 @@ pub fn TypeIterator(Type: type, Iter: type, wrap: fn (Type) Hit.Result) type {
             };
         }
 
-        pub fn raze(_: *const Self, _: Io) void {}
+        pub fn raze(self: *const Self, io: Io) void {
+            if (@hasDecl(Iter, "raze")) {
+                self.itr.raze(io);
+            }
+        }
 
         pub fn next(self: *Self, a: Allocator, io: Io) ?Hit {
             defer self.index +|= 1;
@@ -671,7 +675,7 @@ pub fn TypeIterator(Type: type, Iter: type, wrap: fn (Type) Hit.Result) type {
     };
 }
 
-pub fn RepoTypeIterator(Type: type, Indexer: type, wrap: fn (Type) Hit.Result) type {
+pub fn TypeRepoIterator(Type: type, Indexer: type, wrap: fn (Type) Hit.Result) type {
     return struct {
         index: usize = 0,
         repo: []const u8,
@@ -930,7 +934,7 @@ pub fn searchCommits(search: *Search, _: void, io: Io) !void {
 }
 
 pub const DeltaBase = TypeIterator(Delta, Delta.Iterator, searchWrapDelta);
-pub const DeltaRepoBase = RepoTypeIterator(Delta, Delta.TypeIo.Index, searchWrapDelta);
+pub const DeltaRepoBase = TypeRepoIterator(Delta, Delta.TypeIo.Index, searchWrapDelta);
 pub const DeltaRepoIterator = Iterator(DeltaRepoBase);
 pub const DeltaIterator = Iterator(DeltaBase);
 
@@ -969,11 +973,6 @@ pub fn searchDeltas(search: *Search, io: Io) !void {
             );
         }
     }
-}
-
-pub fn reposFor(rules: *const Search) ![]S.SearchHtml.SearchResults {
-    _ = rules;
-    return &.{};
 }
 
 pub fn searchTrees(search: *Search, io: Io) !void {

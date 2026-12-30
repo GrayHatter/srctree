@@ -157,13 +157,13 @@ pub fn attached(d: *const Delta, a: Allocator, io: Io) !Attached {
 
 pub const Iterator = struct {
     fd: Io.Dir,
-    dir: Io.Dir.Iterator,
+    itr: Io.Dir.Iterator,
 
     pub fn init(io: Io) Iterator {
         const dir: Io.Dir = TypeIo.iterableDir(io) catch unreachable;
         return .{
             .fd = dir,
-            .dir = dir.iterate(),
+            .itr = dir.iterate(),
         };
     }
 
@@ -172,7 +172,7 @@ pub const Iterator = struct {
     }
 
     pub fn next(self: *Iterator, a: Allocator, io: Io) ?Delta {
-        const line = (self.dir.next(io) catch return null) orelse return null;
+        const line = (self.itr.next(io) catch return null) orelse return null;
         if (line.kind != .file) return self.next(a, io);
         log.debug("delta itr '{s}'", .{line.name});
         const cut = cutSuffix(u8, line.name, ".deltas") orelse return self.next(a, io);
